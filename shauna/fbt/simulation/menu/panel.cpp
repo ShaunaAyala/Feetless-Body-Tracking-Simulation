@@ -317,6 +317,42 @@ float panel::body_page(widgets & w, const snapshot & now)
 	return y;
 }
 
+namespace
+{
+struct live_text
+{
+	std::string text;
+	ImU32 color;
+};
+
+live_text how_it_goes(const buttons_status & s, const combination & wanted)
+{
+	if (not s.connected)
+	{
+		if (s.error.empty())
+			return {text("menu.buttons.live.waiting"), colors::soft};
+		return {format_text("menu.buttons.live.failed", s.error), colors::bad};
+	}
+	if (not s.given[0] and not s.given[1])
+		return {text(s.paused ? "menu.buttons.live.paused" : "menu.buttons.live.none"), s.paused ? colors::soft : colors::bad};
+	for (int side = 0; side < 2; ++side)
+	{
+		if (wanted.hand and *wanted.hand != side)
+			continue;
+		if (not s.given[side])
+			return {text(side ? "menu.buttons.live.no_right" : "menu.buttons.live.no_left"), colors::bad};
+		for (size_t i = 0; i < button_names.size(); ++i)
+		{
+			if (wanted.held & ~s.given[side] & (1 << i))
+				return {format_text("menu.buttons.live.missing", text(std::string("button.") + button_names[i])), colors::bad};
+		}
+	}
+	if (s.paused)
+		return {text("menu.buttons.live.paused"), colors::soft};
+	return {text("menu.buttons.live.ok"), colors::good};
+}
+}
+
 float panel::controllers_page(widgets & w, const snapshot & now)
 {
 	const auto & c = now.current;
@@ -329,11 +365,12 @@ float panel::controllers_page(widgets & w, const snapshot & now)
 		const combination & now;
 		combination usual;
 		bool on;
+		std::optional<press_mode> mode = {}, usual_mode = {};
 	};
 	const settings::button_choices usual;
 	const std::array actions{
-	        action{"legs", c.buttons.legs, usual.legs, c.legs_by_hand},
-	        action{"drag", c.buttons.drag, usual.drag, c.space_drag.enabled},
+	        action{"legs", c.buttons.legs, usual.legs, c.legs_by_hand, c.buttons.legs_mode, usual.legs_mode},
+	        action{"drag", c.buttons.drag, usual.drag, c.space_drag.enabled, c.buttons.drag_mode, usual.drag_mode},
 	        action{"drag_back", c.buttons.drag_back, usual.drag_back, c.space_drag.enabled},
 	};
 	bool changed = false;
@@ -344,6 +381,16 @@ float panel::controllers_page(widgets & w, const snapshot & now)
 	const auto & chosen = actions[size_t(chosen_action)];
 	auto next = chosen.now;
 	const bool right = next.hand.value_or(1);
+	const bool hold = chosen.mode == press_mode::hold;
+	auto put = [&](const combination & buttons, std::optional<press_mode> mode) {
+		json changes = json::object();
+		if (buttons != chosen.now)
+			changes[chosen.key] = buttons.to_text();
+		if (mode != chosen.mode)
+			changes[std::string(chosen.key) + "_mode"] = magic_enum::enum_name(*mode);
+		if (not changes.empty())
+			act.change(json{{"buttons", changes}}.dump());
+	};
 
 	constexpr float tall = 292, picture = 280;
 	w.box(margin, y, inside, tall, colors::ground, 18);
@@ -371,10 +418,20 @@ float panel::controllers_page(widgets & w, const snapshot & now)
 		if (w.zone(std::string("part-") + button_names[i], px + (x - half_width) * picture, py + (up - half_height) * picture, 2 * half_width * picture, 2 * half_height * picture))
 			press(i);
 	}
+	const auto & live = now.status.buttons;
+	const uint8_t down = live.connected and not live.paused ? next.hand ? live.pressed[right] : live.pressed[0] | live.pressed[1] : 0;
+	for (size_t i = 0; i < button_names.size(); ++i)
+	{
+		if (not(down & (1 << i)))
+			continue;
+		const float x = px + (right ? button_places[i][0] : 1 - button_places[i][0]) * picture, middle = py + button_places[i][1] * picture;
+		w.box(x - 11, middle - 11, 22, 22, colors::paper, 11);
+		w.box(x - 8, middle - 8, 16, 16, colors::good, 8);
+	}
 
 	const float side = margin + 10 + picture + 14, room = inside - picture - 24 - 20;
 	float line = y + 24;
-	line += w.write(side, line, room, text(next.held & (next.held - 1) ? "menu.buttons.press" : "menu.buttons.press_one"), 14, colors::soft) + 8;
+	line += w.write(side, line, room, text(next.held & (next.held - 1) ? hold ? "menu.buttons.hold" : "menu.buttons.press" : hold ? "menu.buttons.hold_one" : "menu.buttons.press_one"), 14, colors::soft) + 8;
 	bool first = true;
 	for (size_t i = 0; i < button_names.size(); ++i)
 	{
@@ -389,8 +446,14 @@ float panel::controllers_page(widgets & w, const snapshot & now)
 		line += 36 + 4;
 	}
 	line += 8;
-	w.write(side, line, room, text(std::string("menu.buttons.") + chosen.key + ".about"), 14, colors::ink);
-	y += tall + 14;
+	w.write(side, line, room, text(std::string("menu.buttons.") + chosen.key + (not chosen.mode ? ".about" : hold ? ".hold" : ".toggle")), 14, colors::ink);
+	y += tall + 12;
+	if (now.connected and c.enabled and chosen.on)
+	{
+		const auto how = how_it_goes(live, chosen.now);
+		w.box(margin + 2, y + 4, 10, 10, how.color, 5);
+		y += w.write(margin + 20, y, inside - 20, how.text, 14, how.color) + 12;
+	}
 
 	if (next.hand)
 	{
@@ -408,11 +471,19 @@ float panel::controllers_page(widgets & w, const snapshot & now)
 			press(i);
 		x += width + 8;
 	}
-	if (next == chosen.now and next != chosen.usual and w.button("usual", x, y, w.measure(text("menu.buttons.usual"), 15, true) + 24, 40, text("menu.buttons.usual"), look::quiet))
-		next = chosen.usual;
+	if (next == chosen.now and (next != chosen.usual or chosen.mode != chosen.usual_mode) and w.button("usual", x, y, w.measure(text("menu.buttons.usual"), 15, true) + 24, 40, text("menu.buttons.usual"), look::quiet))
+		put(chosen.usual, chosen.usual_mode);
+	else
+		put(next, chosen.mode);
 	y += 40 + 12;
-	if (next != chosen.now)
-		act.change(json{{"buttons", {{chosen.key, next.to_text()}}}}.dump());
+	if (chosen.mode)
+	{
+		int mode = int(*chosen.mode);
+		bool other = false;
+		y += w.choices("mode", margin, y, inside, {text("menu.buttons.mode.toggle"), text("menu.buttons.mode.hold")}, mode, other) + 10;
+		if (other)
+			put(chosen.now, press_mode(mode));
+	}
 
 	for (const auto & i: actions)
 	{

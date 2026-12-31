@@ -5,7 +5,9 @@
 #include "shauna/fbt/simulation/menu/files.h"
 #include "shauna/fbt/simulation/menu/panel.h"
 
+#include <array>
 #include <chrono>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 
@@ -25,7 +27,8 @@ void check(vr::IVROverlay & overlays, vr::EVROverlayError error)
 
 int run_dashboard(vr_client & client, link & driver, const parent & steamvr, const std::filesystem::path & resources)
 {
-	constexpr float scale = 1.6f;
+	constexpr std::array scales{1.6f, 1.2f, .9f};
+	size_t scale = 0;
 	auto & system = client.get<vr::IVRSystem>(vr::IVRSystem_Version);
 	auto & overlays = client.get<vr::IVROverlay>(vr::IVROverlay_Version);
 
@@ -34,26 +37,33 @@ int run_dashboard(vr_client & client, link & driver, const parent & steamvr, con
 	const auto icon = (resources / "icon.png").u8string();
 	overlays.SetOverlayFromFile(thumbnail, std::string(icon.begin(), icon.end()).c_str());
 
-	painter paint(panel::width, panel::height, scale, files_in(resources));
-	panel menu(paint, {
-	                          .change = [&](const std::string & json) { driver.change(json); },
-	                          .calibrate = [&] { driver.calibrate(); },
-	                          .prepare_vrchat = [&](bool wanted) { driver.prepare_vrchat(wanted); },
-	                          .save_report = [&] { driver.save_report(); },
-	                          .paste_pose = {},
-	                          .update = {},
-	                          .minimize = {},
-	                          .close = {},
-	                  });
+	std::optional<painter> paint;
+	std::optional<panel> menu;
+	auto open = [&] {
+		menu.reset();
+		paint.emplace(panel::width, panel::height, scales[scale], files_in(resources));
+		menu.emplace(*paint, panel::actions{
+		                             .change = [&](const std::string & json) { driver.change(json); },
+		                             .calibrate = [&] { driver.calibrate(); },
+		                             .prepare_vrchat = [&](bool wanted) { driver.prepare_vrchat(wanted); },
+		                             .save_report = [&] { driver.save_report(); },
+		                             .paste_pose = {},
+		                             .update = {},
+		                             .minimize = {},
+		                             .close = {},
+		                     });
+		const vr::HmdVector2_t size{{float(paint->width()), float(paint->height())}};
+		check(overlays, overlays.SetOverlayMouseScale(main, &size));
+	};
+	open();
 	check(overlays, overlays.SetOverlayWidthInMeters(main, 2.4f));
 	check(overlays, overlays.SetOverlayInputMethod(main, vr::VROverlayInputMethod_Mouse));
-	const vr::HmdVector2_t size{{float(paint.width()), float(paint.height())}};
-	check(overlays, overlays.SetOverlayMouseScale(main, &size));
 	overlays.SetOverlayFlag(main, vr::VROverlayFlags_SendVRSmoothScrollEvents, true);
 	log_info("menu.start");
 
 	const auto start = clock_type::now();
 	bool drawn = false;
+	auto shown = vr::VROverlayError_None;
 	int res = closed;
 	while (not steamvr.gone())
 	{
@@ -75,22 +85,22 @@ int run_dashboard(vr_client & client, link & driver, const parent & steamvr, con
 			switch (event.eventType)
 			{
 				case vr::VREvent_MouseMove:
-					paint.move(mouse.x, float(paint.height()) - mouse.y);
+					paint->move(mouse.x, float(paint->height()) - mouse.y);
 					break;
 				case vr::VREvent_MouseButtonDown:
 				case vr::VREvent_MouseButtonUp:
-					paint.move(mouse.x, float(paint.height()) - mouse.y);
+					paint->move(mouse.x, float(paint->height()) - mouse.y);
 					if (mouse.button == vr::VRMouseButton_Left)
-						paint.press(event.eventType == vr::VREvent_MouseButtonDown);
+						paint->press(event.eventType == vr::VREvent_MouseButtonDown);
 					break;
 				case vr::VREvent_ScrollSmooth:
 				case vr::VREvent_ScrollDiscrete:
-					paint.wheel(event.data.scroll.ydelta * (event.eventType == vr::VREvent_ScrollSmooth ? .6f : 1.f));
+					paint->wheel(event.data.scroll.ydelta * (event.eventType == vr::VREvent_ScrollSmooth ? .6f : 1.f));
 					break;
 				case vr::VREvent_FocusLeave:
 				case vr::VREvent_OverlayHidden:
-					paint.press(false);
-					paint.leave();
+					paint->press(false);
+					paint->leave();
 					break;
 			}
 		}
@@ -105,8 +115,20 @@ int run_dashboard(vr_client & client, link & driver, const parent & steamvr, con
 		if (seen or not drawn)
 		{
 			const double time = std::chrono::duration<double>(clock_type::now() - start).count();
-			if (paint.frame(time, [&] { menu.draw(now, {}, time); }))
-				drawn = overlays.SetOverlayRaw(main, const_cast<uint32_t *>(paint.pixels().data()), uint32_t(paint.width()), uint32_t(paint.height()), 4) == vr::VROverlayError_None;
+			if (paint->frame(time, [&] { menu->draw(now, {}, time); }))
+			{
+				const auto error = overlays.SetOverlayRaw(main, const_cast<uint32_t *>(paint->pixels().data()), uint32_t(paint->width()), uint32_t(paint->height()), 4);
+				drawn = error == vr::VROverlayError_None;
+				if (error != shown and not drawn)
+					log_warning("menu.picture", paint->width(), paint->height(), std::string(overlays.GetOverlayErrorNameFromEnum(error)));
+				shown = error;
+				if (not drawn and scale + 1 < scales.size())
+				{
+					++scale;
+					shown = vr::VROverlayError_None;
+					open();
+				}
+			}
 		}
 		std::this_thread::sleep_for(seen ? 25ms : 150ms);
 	}

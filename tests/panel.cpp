@@ -2,6 +2,7 @@
 #include "shauna/fbt/simulation/core/text.h"
 #include "shauna/fbt/simulation/menu/panel.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -59,6 +60,7 @@ struct screen
 		now.status.height = 1.65;
 		now.status.headset = "Meta Quest 3S";
 		now.status.controllers = {"Touch", "Touch"};
+		now.status.buttons = {.connected = true, .paused = false, .error = {}, .legs = 0, .given = {31, 31}, .pressed = {}};
 		now.current.user_height = 1.65;
 		now.current.language = "es";
 		using enum body_posture;
@@ -125,11 +127,44 @@ void draw_pages()
 	s.save("5-cuerpo-abajo");
 	s.now.current.space_drag.enabled = true;
 	s.now.status.legs = 1;
+	s.now.status.buttons.pressed = {0, 4};
 	s.menu.show(panel::controllers);
 	s.frames(20);
 	s.click(400 + 200, 64 + 26 + 60);
 	s.save("12-mandos-mundo");
 	s.now.status.legs = 0;
+	s.now.status.buttons.pressed = {};
+	s.now.current.buttons.legs_mode = press_mode::hold;
+	s.click(400 + 60, 64 + 26 + 60);
+	s.save("15-mandos-mantener");
+	std::vector<uint64_t> sums;
+	auto sum = [&] {
+		s.frames(10);
+		uint64_t res = 0;
+		for (uint32_t i: s.paint.pixels())
+			res = res * 31 + i;
+		sums.push_back(res);
+	};
+	auto & live = s.now.status.buttons;
+	sum();
+	live.paused = true;
+	sum();
+	live = {.connected = true, .paused = false, .error = {}, .legs = 0, .given = {}, .pressed = {}};
+	sum();
+	s.save("16-mandos-sin-botones");
+	live.given = {0, 31};
+	sum();
+	live.given = {31, 27};
+	sum();
+	live = {};
+	sum();
+	live.error = "a tu SteamVR le falta IVRSystem_026. Actualízalo en Steam";
+	sum();
+	s.save("17-mandos-error");
+	std::ranges::sort(sums);
+	CHECK(std::ranges::adjacent_find(sums) == sums.end());
+	live = {.connected = true, .paused = false, .error = {}, .legs = 0, .given = {31, 31}, .pressed = {}};
+	s.now.current.buttons.legs_mode = press_mode::toggle;
 	s.update = {.step = update_state::available, .version = "0.3.0"};
 	s.now.message = "Añadida: Mi pose";
 	s.now.messages = 1;
@@ -236,23 +271,31 @@ void press_buttons()
 		CHECK(changed("legs", "trigger"));
 		s.click(462, 320);
 		CHECK(s.changes.empty());
-		s.click(516, 512);
+		s.click(516, 538);
 		CHECK(changed("legs", "trigger + grip"));
 		s.click(526, 253);
 		CHECK(changed("legs", "trigger + grip + a"));
 		s.save("13-mandos-tres");
-		s.click(820, 512);
+		s.click(820, 538);
 		CHECK(changed("legs", "trigger + stick"));
-		s.click(904, 568);
+		s.click(600, 589);
+		CHECK(changed("legs_mode", "hold") and s.now.current.buttons.legs_mode == press_mode::hold);
+		s.click(600, 589);
+		CHECK(s.changes.empty());
+		s.click(820, 538);
+		CHECK(changed("legs_mode", "toggle"));
+		s.click(904, 644);
 		CHECK((s.changes == std::vector{json{{"legs_by_hand", false}}}));
 		s.changes.clear();
 		s.now.current.space_drag.enabled = true;
 		s.click(594, 152);
-		s.click(465, 512);
+		s.click(465, 538);
 		CHECK(changed("drag", "left: stick"));
 		s.save("14-mandos-repetido");
 		s.click(410 + 280 - 77, 192 + 57);
 		CHECK(changed("drag", "left: stick + b"));
+		s.click(465, 639);
+		CHECK(changed("drag_mode", "toggle"));
 
 		s.menu.show(panel::more);
 		s.frames(5);

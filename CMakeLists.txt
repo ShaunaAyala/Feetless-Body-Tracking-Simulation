@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(shauna_fbt_simulation
-	VERSION 0.6.0
+	VERSION 0.7.0
 	DESCRIPTION "Feetless Body Tracking Simulation (FBT Simulation)"
 	LANGUAGES CXX
 )
@@ -56,6 +56,7 @@ add_library(shauna_fbt_simulation_core STATIC
 	shauna/fbt/simulation/core/control.cpp
 	shauna/fbt/simulation/core/custom_pose.cpp
 	shauna/fbt/simulation/core/device_names.cpp
+	shauna/fbt/simulation/core/local_client.cpp
 	shauna/fbt/simulation/core/local_server.cpp
 	shauna/fbt/simulation/core/log.cpp
 	shauna/fbt/simulation/core/platform.cpp

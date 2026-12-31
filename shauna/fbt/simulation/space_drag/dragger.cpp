@@ -12,8 +12,13 @@
 
 namespace shauna::fbt::simulation
 {
-dragger::dragger(vr::IVRSystem & system, vr::IVRInput & input, vr::IVRChaperoneSetup & setup, vr::IVRDebug & driver, const std::filesystem::path & manifest) :
-        system(system), input(input), driver(driver), space(setup)
+namespace
+{
+constexpr int64_t together = 300'000'000;
+}
+
+dragger::dragger(vr::IVRSystem & system, vr::IVRInput & input, vr::IVROverlay & overlays, vr::IVRChaperoneSetup & setup, vr::IVRDebug & driver, messenger & to_driver, const std::filesystem::path & manifest) :
+        system(system), input(input), overlays(overlays), driver(driver), to_driver(to_driver), space(setup)
 {
 	auto check = [](vr::EVRInputError error) {
 		if (error != vr::VRInputError_None)
@@ -31,9 +36,17 @@ dragger::dragger(vr::IVRSystem & system, vr::IVRInput & input, vr::IVRChaperoneS
 
 void dragger::start_over()
 {
+	stop_dragging();
 	drag.clear();
 	space.restore();
 	known = false;
+}
+
+void dragger::stop_dragging()
+{
+	drag.stop();
+	drag_on = false;
+	drag_turned.reset();
 }
 
 uint64_t dragger::current_universe()
@@ -73,7 +86,7 @@ void dragger::read(int side)
 			if (input.GetAnalogActionData(actions[i], &data, sizeof(data), sides[side]) != vr::VRInputError_None or not data.bActive)
 				continue;
 			given |= bit;
-			if (data.x > (before & bit ? 0.4f : 0.6f))
+			if (data.x > (before & bit ? 0.3f : 0.6f))
 				now |= bit;
 		}
 		else
@@ -90,9 +103,8 @@ void dragger::read(int side)
 
 	constexpr int most = 300;
 	const std::string & name = text(side == 0 ? "driver.left" : "driver.right");
-	if (available[side] != given and lines < most)
+	if (std::exchange(available[side], given) != given and lines < most)
 	{
-		available[side] = given;
 		++lines;
 		if (given)
 			log_info("buttons.given", name, combination{.held = given, .hand = {}}.to_text());
@@ -108,11 +120,10 @@ void dragger::read(int side)
 
 void dragger::move_legs(const settings & current, int64_t now)
 {
-	constexpr int64_t together = 300'000'000;
 	const auto & wanted = current.buttons.legs;
 	const bool dragging = drag.dragging() and now - held_since > together;
 	const std::array busy{dragging and held == 0, dragging and held == 1};
-	const auto changed = legs.update({wanted.in(pressed[0]), wanted.in(pressed[1])}, {not busy[0], not busy[1]}, current.wants_legs_by_hand());
+	const auto changed = legs.update({wanted.in(pressed[0]), wanted.in(pressed[1])}, {not busy[0], not busy[1]}, current.wants_legs_by_hand(), current.buttons.legs_mode, {bool(pressed[0] & wanted.held), bool(pressed[1] & wanted.held)});
 	for (int side = 0; side < 2; ++side)
 	{
 		if (not(changed & (1 << side)))
@@ -125,9 +136,22 @@ void dragger::move_legs(const settings & current, int64_t now)
 	}
 }
 
-void dragger::tell_driver(int64_t now)
+void dragger::tell_driver(int64_t now, bool paused, const std::string & error)
 {
 	const uint8_t active = legs.active();
+	to_driver.tell({
+	        .connected = error.empty(),
+	        .paused = paused,
+	        .error = error,
+	        .legs = active,
+	        .given = {available[0].value_or(0), available[1].value_or(0)},
+	        .pressed = pressed,
+	});
+	if (to_driver.heard())
+	{
+		told = asked = active;
+		return;
+	}
 	if ((active == 0 and told == 0) or (active == asked and now < next_tell))
 		return;
 	asked = active;
@@ -161,12 +185,6 @@ bool dragger::update(const settings & current, int64_t now)
 			case vr::VREvent_Quit:
 				system.AcknowledgeQuit_Exiting();
 				return false;
-			case vr::VREvent_DashboardActivated:
-				dashboard = true;
-				break;
-			case vr::VREvent_DashboardDeactivated:
-				dashboard = false;
-				break;
 			case vr::VREvent_ChaperoneUniverseHasChanged:
 				if (known and current_universe() != universe)
 					start_over();
@@ -183,18 +201,23 @@ bool dragger::update(const settings & current, int64_t now)
 
 	vr::VRActiveActionSet_t active{};
 	active.ulActionSet = set;
-	if (input.UpdateActionState(&active, sizeof(active), 1) != vr::VRInputError_None or dashboard)
+	const auto error = input.UpdateActionState(&active, sizeof(active), 1);
+	if (error != update_error and error != vr::VRInputError_None)
+		log_warning("drag.buttons", int(error));
+	update_error = error;
+	if (const bool menu = overlays.IsDashboardVisible(); error != vr::VRInputError_None or menu)
 	{
-		drag.stop();
+		stop_dragging();
 		legs.stop();
-		tell_driver(now);
+		pressed = {};
+		tell_driver(now, menu, error != vr::VRInputError_None ? format_text("drag.buttons", int(error)) : std::string());
 		return true;
 	}
 
 	read(0);
 	read(1);
 	move_legs(current, now);
-	tell_driver(now);
+	tell_driver(now, false);
 
 	if (current.wants_space_drag())
 		move_room(current, now);
@@ -204,15 +227,41 @@ bool dragger::update(const settings & current, int64_t now)
 	return true;
 }
 
+bool dragger::asks(const combination & wanted, bool & blocked) const
+{
+	const int side = wanted.hand.value_or(1);
+	const bool down = wanted.in(pressed[side]);
+	blocked = down and (blocked or legs.used(side));
+	return down and not blocked;
+}
+
+bool dragger::wants_to_drag(const settings & current, int64_t now)
+{
+	const bool down = asks(current.buttons.drag, drag_blocked);
+	const bool was_down = std::exchange(drag_down, down);
+	if (current.buttons.drag_mode == press_mode::hold)
+	{
+		drag_on = false;
+		const int side = current.buttons.drag.hand.value_or(1);
+		return down or (drag.dragging() and held == side and pressed[side] & current.buttons.drag.held and not legs.used(side));
+	}
+	if (down and not was_down)
+	{
+		drag_on = not drag_on;
+		drag_turned = now;
+	}
+	else if (drag_blocked and drag_turned)
+	{
+		if (now - *drag_turned <= together)
+			drag_on = not drag_on;
+		drag_turned.reset();
+	}
+	return drag_on;
+}
+
 void dragger::move_room(const settings & current, int64_t now)
 {
-	auto asks = [&](const combination & wanted, bool & blocked) {
-		const int side = wanted.hand.value_or(1);
-		const bool down = wanted.in(pressed[side]);
-		blocked = down and (blocked or legs.used(side));
-		return down and not blocked;
-	};
-	const bool pulling = asks(current.buttons.drag, drag_blocked);
+	const bool pulling = wants_to_drag(current, now);
 	const bool resetting = asks(current.buttons.drag_back, back_blocked);
 	if (not drag.dragging())
 		held = current.buttons.drag.hand.value_or(1);
@@ -235,6 +284,8 @@ void dragger::move_room(const settings & current, int64_t now)
 		}
 		pulse(0.02f, held);
 	}
+	else if (was_dragging and not drag.dragging() and current.buttons.drag_mode == press_mode::toggle)
+		pulse(0.02f, held);
 	if (offset and *offset == glm::vec3{})
 	{
 		space.restore();

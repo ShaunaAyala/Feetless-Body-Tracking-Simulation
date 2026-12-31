@@ -182,6 +182,44 @@ void test_buttons()
 	CHECK(legs.update(both, left, true) == 1 and legs.active() == 3);
 	CHECK(legs.update(both, both, true) == 0);
 	CHECK(legs.update(none, both, false) == 3 and legs.active() == 0);
+
+	using enum press_mode;
+	CHECK(legs.update(left, both, true, hold) == 1 and legs.active() == 1);
+	CHECK(legs.update(left, both, true, hold) == 0 and legs.active() == 1);
+	CHECK(legs.update(both, both, true, hold) == 2 and legs.active() == 3);
+	CHECK(legs.update(left, both, true, hold) == 2 and legs.active() == 1);
+	CHECK(legs.update(none, both, true, hold) == 1 and legs.active() == 0);
+	CHECK(legs.update(left, none, true, hold) == 0 and legs.update(left, both, true, hold) == 0);
+	CHECK(legs.update(none, both, true, hold) == 0 and legs.update(left, both, true, hold) == 1 and legs.update(left, both, false, hold) == 1 and legs.active() == 0);
+
+	CHECK(legs.update(none, both, true, hold) == 0 and legs.update(left, both, true, hold, left) == 1);
+	CHECK(legs.update(none, both, true, hold, left) == 0 and legs.active() == 1 and legs.used(0));
+	CHECK(legs.update(left, both, true, hold, left) == 0 and legs.update(none, both, true, hold, none) == 1 and legs.active() == 0 and not legs.used(0));
+	CHECK(legs.update(none, both, true, hold, left) == 0 and legs.active() == 0);
+	CHECK(legs.update(left, both, true) == 1 and legs.update(none, both, true) == 0 and legs.active() == 1);
+	CHECK(legs.update(none, both, true, hold) == 1 and legs.active() == 0);
+
+	CHECK(settings{}.buttons.legs_mode == toggle and settings{}.buttons.drag_mode == hold);
+	const auto m = settings::parse(R"({"buttons": {"legs_mode": "hold", "drag_mode": "toggle"}})");
+	CHECK(m.buttons.legs_mode == hold and m.buttons.drag_mode == toggle and m.buttons.legs == settings{}.buttons.legs);
+	CHECK(settings::parse(m.to_json()).buttons == m.buttons);
+	CHECK(error(R"({"buttons": {"legs_mode": "twice"}})").find("legs_mode") != std::string::npos);
+
+	const buttons_status told{.connected = true, .paused = true, .error = "ñ \"1\"", .legs = 2, .given = {31, 0}, .pressed = {5, 0}};
+	CHECK(buttons_status::parse(told.to_text()) == told and buttons_status::parse(buttons_status{}.to_text()) == buttons_status{});
+	for (const char * wrong: {"", "[]", "{}", R"({"connected": 1})", R"({"connected":true,"paused":false,"error":"","left":{"given":"wheel","pressed":"","leg":false},"right":{"given":"","pressed":"","leg":false}})"})
+	{
+		bool rejected = false;
+		try
+		{
+			buttons_status::parse(wrong);
+		}
+		catch (const std::runtime_error &)
+		{
+			rejected = true;
+		}
+		CHECK(rejected);
+	}
 }
 
 void test_report()

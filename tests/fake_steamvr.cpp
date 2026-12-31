@@ -435,6 +435,7 @@ int test_space_drag()
 int test_legs()
 {
 	std::atomic<bool> working = true;
+	std::atomic<int> through_steamvr = 0;
 	std::jthread between([&](std::stop_token stop) {
 		for (std::streamoff done = 0; not stop.stop_requested(); std::this_thread::sleep_for(10ms))
 		{
@@ -446,7 +447,10 @@ int test_legs()
 					line.pop_back();
 				char answer[256];
 				if (auto * driver = tracker("shauna_fbt_simulation_waist").driver; driver and working)
+					{
+					++through_steamvr;
 					driver->DebugRequest(line.c_str(), answer, sizeof(answer));
+				}
 			}
 		}
 	});
@@ -488,12 +492,21 @@ int test_legs()
 	press("");
 	const auto connection = nlohmann::json::parse(read("connection.json"));
 	const std::string key = connection["key"];
-	const auto state = nlohmann::json::parse(ask(uint16_t(std::stoi(connection["url"].get<std::string>().substr(17))), key, "GET", "/v1/state").body);
+	const uint16_t port = uint16_t(std::stoi(connection["url"].get<std::string>().substr(17)));
+	auto now = [&] { return nlohmann::json::parse(ask(port, key, "GET", "/v1/state").body); };
+	const auto state = now();
+	const std::string all = "trigger + grip + stick + a + b";
+	CHECK(state["buttons"]["connected"] == true and state["buttons"]["paused"] == false and state["buttons"]["error"] == "");
+	CHECK(state["buttons"]["left"]["given"] == all and state["buttons"]["right"]["given"] == all);
 	CHECK(state["legs_by_hand"]["left"] == true and state["legs_by_hand"]["right"] == false);
 	lift(1, 0.3f);
 	std::printf("El pie izquierdo sube %.0f cm y el derecho %.0f cm\n", (height("left") - left) * 100, (height("right") - right) * 100);
 	CHECK(height("left") - left > 0.1f);
 	CHECK(std::abs(height("right") - right) < 0.02f);
+	press("G", "SA");
+	CHECK(now()["buttons"]["left"]["pressed"] == "grip" and now()["buttons"]["right"]["pressed"] == "stick + a");
+	press("");
+	CHECK(now()["buttons"]["left"]["pressed"] == "" and now()["buttons"]["left"]["leg"] == true);
 	press("ST");
 	press("");
 	wait(1s);
@@ -522,8 +535,58 @@ int test_legs()
 	press("");
 	CHECK(times() == 1);
 
-	write_settings(R"(, "buttons": {"legs": "grip + a"})");
+	press("MTS");
+	CHECK(now()["buttons"]["paused"] == true and now()["legs_by_hand"]["left"] == false and now()["buttons"]["left"]["given"] == all);
+	press("");
+	press("N");
+	CHECK(now()["buttons"]["connected"] == true and now()["buttons"]["left"]["given"] == "");
+	press("");
+
+	write_settings(R"(, "buttons": {"legs_mode": "hold"})");
 	wait(2500ms);
+	press("TS");
+	CHECK(now()["legs_by_hand"]["left"] == true);
+	wait(500ms);
+	CHECK(now()["legs_by_hand"]["left"] == true);
+	press("T");
+	CHECK(now()["legs_by_hand"]["left"] == true);
+	press("");
+	CHECK(now()["legs_by_hand"]["left"] == false);
+	press("T");
+	CHECK(now()["legs_by_hand"]["left"] == false);
+	press("");
+	CHECK(through_steamvr == 0);
+
+	const int before = times();
+	write_settings(R"(, "space_drag": {"enabled": true}, "buttons": {"drag_mode": "toggle"})");
+	wait(2500ms);
+	press("", "S");
+	press("");
+	wait(500ms);
+	press("", "TS");
+	press("");
+	CHECK(times() == before);
+	press("", "TS");
+	press("");
+	CHECK(times() == before + 1);
+	press("", "TS");
+	press("");
+	press("", "S");
+	press("", "TS");
+	press("");
+	CHECK(times() == before + 2);
+	wait(500ms);
+	press("", "TS");
+	press("");
+	press("", "TS");
+	press("");
+	CHECK(times() == before + 3);
+	press("", "TS");
+	press("");
+
+	write_settings(R"(, "advanced": {"local_connection": false}, "buttons": {"legs": "grip + a"})");
+	wait(2500ms);
+	CHECK(not fs::exists(directory / "connection.json"));
 	press("", "TS");
 	press("");
 	lift(3, 0.3f);
@@ -533,6 +596,7 @@ int test_legs()
 	press("");
 	lift(3, 0.3f);
 	CHECK(height("right") - right > 0.1f);
+	CHECK(through_steamvr > 0);
 	working = false;
 	wait(2500ms);
 	CHECK(std::abs(height("right") - right) < 0.02f);
@@ -543,6 +607,7 @@ int test_legs()
 	for (const char * part: {"grip + a", "Pierna izquierda: sigue a la mano", "Mano izquierda: pulsa trigger + stick", "SteamVR entrega trigger + grip + stick + a + b", "Visor de prueba", SHAUNA_FBT_SIMULATION_VERSION})
 		CHECK(report.find(part) != std::string::npos);
 	CHECK(report.find(key) == std::string::npos);
+	CHECK(not logged("El driver no contesta"));
 	if (failures)
 		std::printf("%s", report.c_str());
 
@@ -827,7 +892,7 @@ int test_headsets(const std::function<pose(float)> & hand)
 		const bool new_headset = i.headset != last_headset, new_controller = i.controller != last_controller;
 		last_headset = i.headset;
 		last_controller = i.controller;
-		wait(2500ms, [&] { return state()["headset"] == i.name and (not new_headset or logged("Visor: ")) and (not new_controller or (logged("Mano izquierda") and logged("Mano derecha"))); });
+		wait(2500ms, [&] { return state()["headset"] == i.name and (not new_headset or logged("Visor: ")) and (not new_controller or logged("pose de agarre: ")); });
 		wait(350ms);
 		const auto now = state();
 		CHECK(now["headset"] == i.name and now["headset_unsure"] == i.unsure);

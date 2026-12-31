@@ -455,6 +455,11 @@ void provider::run(std::stop_token stop)
 				known = found;
 			}
 		}
+		if (const auto told = menu ? menu->take_buttons() : std::nullopt)
+		{
+			feet = told->legs;
+			feet_told = now.time_since_epoch().count();
+		}
 		if (feet and now.time_since_epoch() - clock::duration(feet_told) > 1s)
 		{
 			feet = 0;
@@ -533,6 +538,7 @@ void provider::run(std::stop_token stop)
 			        .headset_unsure = known.headset and is_unsure_headset(*known.headset),
 			        .controllers = {},
 			        .legs = legs,
+			        .buttons = {},
 			};
 			for (int side = 0; side < 2; ++side)
 			{

@@ -32,6 +32,26 @@ struct combination
 	bool operator==(const combination &) const = default;
 };
 
+struct buttons_status
+{
+	bool connected = false;
+	bool paused = false;
+	std::string error;
+	uint8_t legs = 0;
+	std::array<uint8_t, 2> given{};
+	std::array<uint8_t, 2> pressed{};
+
+	static buttons_status parse(const std::string &);
+	std::string to_text() const;
+	bool operator==(const buttons_status &) const = default;
+};
+
+enum class press_mode
+{
+	toggle,
+	hold,
+};
+
 class leg_buttons
 {
 	struct side
@@ -43,7 +63,7 @@ class leg_buttons
 	uint8_t active_ = 0;
 
 public:
-	uint8_t update(const std::array<bool, 2> & held, const std::array<bool, 2> & free, bool allowed)
+	uint8_t update(const std::array<bool, 2> & held, const std::array<bool, 2> & free, bool allowed, press_mode mode = press_mode::toggle, const std::array<bool, 2> & some = {})
 	{
 		const uint8_t before = active_;
 		if (not allowed)
@@ -52,7 +72,11 @@ public:
 		{
 			if (not held[i])
 			{
+				if (mode == press_mode::hold and some[i] and active_ & (1 << i))
+					continue;
 				sides[i] = {.released = true};
+				if (mode == press_mode::hold)
+					active_ &= uint8_t(~(1 << i));
 				continue;
 			}
 			if (not sides[i].released)
@@ -61,7 +85,10 @@ public:
 			if (not allowed or not free[i])
 				continue;
 			sides[i].used = true;
-			active_ ^= uint8_t(1 << i);
+			if (mode == press_mode::hold)
+				active_ |= uint8_t(1 << i);
+			else
+				active_ ^= uint8_t(1 << i);
 		}
 		return before ^ active_;
 	}

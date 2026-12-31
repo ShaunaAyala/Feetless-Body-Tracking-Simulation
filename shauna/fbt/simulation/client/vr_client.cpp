@@ -1,6 +1,7 @@
 #include "shauna/fbt/simulation/client/vr_client.h"
 
 #include "shauna/fbt/simulation/core/platform.h"
+#include "shauna/fbt/simulation/core/text.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -106,7 +107,7 @@ vr_client::vr_client(vr::EVRApplicationType type)
 		throw std::runtime_error("vrclient");
 
 	int code = 0;
-	if (const auto create = reinterpret_cast<factory>(find_symbol(library, "HmdClientCoreFactory")))
+	if (const auto create = reinterpret_cast<factory>(find_symbol(library, "VRClientCoreFactory")))
 		core = create("IVRClientCore_003", &code);
 	if (not core)
 	{
@@ -115,14 +116,25 @@ vr_client::vr_client(vr::EVRApplicationType type)
 	}
 
 	auto * client = static_cast<client_core *>(core);
-	if (const auto error = client->Init(type, ""); error != vr::VRInitError_None)
-	{
+	auto fail = [&](vr::EVRInitError error) {
 		const char * name = client->GetIDForVRInitError(error);
 		const std::string reason = name ? name : std::to_string(int(error));
 		client->Cleanup();
 		close_library(library);
 		throw std::runtime_error(reason);
+	};
+	if (const auto error = client->Init(type, nullptr); error != vr::VRInitError_None)
+		fail(error);
+	auto error = vr::VRInitError_None;
+	auto * system = static_cast<vr::IVRSystem *>(client->GetGenericInterface(vr::IVRSystem_Version, &error));
+	if (not system)
+	{
+		client->Cleanup();
+		close_library(library);
+		throw std::runtime_error(format_text("client.old", std::string(vr::IVRSystem_Version)));
 	}
+	if (error = system->SetSDKVersion(vr::k_nSteamVRVersionMajor, vr::k_nSteamVRVersionMinor, vr::k_nSteamVRVersionBuild); error != vr::VRInitError_None)
+		fail(error);
 }
 
 vr_client::~vr_client()
@@ -136,7 +148,7 @@ void * vr_client::get(const char * version)
 	auto error = vr::VRInitError_None;
 	void * res = static_cast<client_core *>(core)->GetGenericInterface(version, &error);
 	if (not res or error != vr::VRInitError_None)
-		throw std::runtime_error(version);
+		throw std::runtime_error(format_text("client.old", std::string(version)));
 	return res;
 }
 }

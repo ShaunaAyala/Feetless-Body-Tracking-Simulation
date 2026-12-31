@@ -137,7 +137,7 @@ On all fours the knees stay on the floor, so only the hips and the feet follow a
 
 To move a leg, **pull the trigger and push the stick in** on that side: the controller vibrates and the leg follows your hand. Do the same again to let it go.
 
-**Controllers** is where you choose other buttons, by pressing them on the drawing or below it. Several can be combined. It works with the controllers of Quest, Index, HP Reverb and Windows Mixed Reality; with others, assign them first in SteamVR, in **Settings → Controllers → Manage Controller Bindings → FBT Simulation**.
+**Controllers** is where you choose other buttons, by pressing them on the drawing or below it. Several can be combined, and you decide whether they **toggle** (once to start and once more to let go) or are **held**: the leg lets go when you release the buttons, and one of them is enough to go on. With SteamVR open, the button that you press lights up in the drawing, and if something fails it says what. It works with the controllers of Quest, Index, HP Reverb and Windows Mixed Reality; with others, assign them first in SteamVR, in **Settings → Controllers → Manage Controller Bindings → FBT Simulation**.
 
 The game also gets those buttons. If the gesture of a hand stays locked in VRChat, choose a combination without the stick.
 
@@ -164,7 +164,7 @@ Add `Authorization: Bearer <key>` to every request. The port and the key change 
 
 | Request | What it does |
 |---|---|
-| `GET state` | Posture, height, floor, headset, controllers and which legs follow a hand. `calibrations` goes up each time it calibrates |
+| `GET state` | Posture, height, floor, headset, controllers, their buttons and which legs follow a hand. `calibrations` goes up each time it calibrates |
 | `GET settings` | The settings, with the names of `settings.json` |
 | `PATCH settings` | Changes only what you send, like `{"height_cm": 165}`. It is saved in `settings.json` |
 | `GET poses` | The names of the poses for each posture, and the chosen one |

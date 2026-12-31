@@ -41,7 +41,7 @@ bool parent::gone() const
 }
 #endif
 
-std::unique_ptr<vr_client> connect_to_steamvr(const parent & steamvr, const char * log_key)
+std::unique_ptr<vr_client> connect_to_steamvr(const parent & steamvr, const char * log_key, const std::function<void(const std::string &)> & failed)
 {
 	const auto limit = clock_type::now() + 30s;
 	while (true)
@@ -52,6 +52,8 @@ std::unique_ptr<vr_client> connect_to_steamvr(const parent & steamvr, const char
 		}
 		catch (const std::exception & e)
 		{
+			if (failed)
+				failed(e.what());
 			if (clock_type::now() > limit or steamvr.gone())
 			{
 				log_warning(log_key, std::string(e.what()));

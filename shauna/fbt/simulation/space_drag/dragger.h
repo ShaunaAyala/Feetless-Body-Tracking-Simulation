@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shauna/fbt/simulation/core/buttons.h"
+#include "shauna/fbt/simulation/space_drag/messenger.h"
 #include "shauna/fbt/simulation/space_drag/room.h"
 #include "shauna/fbt/simulation/core/settings.h"
 #include "shauna/fbt/simulation/core/space_drag.h"
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <string>
 
 namespace shauna::fbt::simulation
 {
@@ -16,7 +18,9 @@ class dragger
 {
 	vr::IVRSystem & system;
 	vr::IVRInput & input;
+	vr::IVROverlay & overlays;
 	vr::IVRDebug & driver;
+	messenger & to_driver;
 	room space;
 	space_drag drag;
 	leg_buttons legs;
@@ -26,7 +30,9 @@ class dragger
 	std::array<vr::VRInputValueHandle_t, 2> sides{};
 	int held = 0;
 	int64_t held_since = 0;
-	bool dashboard = false;
+	bool drag_on = false, drag_down = false;
+	std::optional<int64_t> drag_turned;
+	std::optional<vr::EVRInputError> update_error;
 	bool known = false;
 	uint64_t universe = 0;
 	bool dragged = false;
@@ -44,13 +50,16 @@ class dragger
 	uint64_t current_universe();
 	void read(int side);
 	void move_legs(const settings &, int64_t now);
-	void tell_driver(int64_t now);
+	void tell_driver(int64_t now, bool paused, const std::string & error = {});
+	bool asks(const combination &, bool & blocked) const;
+	bool wants_to_drag(const settings &, int64_t now);
+	void stop_dragging();
 	void move_room(const settings &, int64_t now);
 	std::optional<glm::vec3> hand();
 	void pulse(float duration, int side);
 
 public:
-	dragger(vr::IVRSystem &, vr::IVRInput &, vr::IVRChaperoneSetup &, vr::IVRDebug &, const std::filesystem::path & actions);
+	dragger(vr::IVRSystem &, vr::IVRInput &, vr::IVROverlay &, vr::IVRChaperoneSetup &, vr::IVRDebug &, messenger &, const std::filesystem::path & actions);
 
 	bool update(const settings &, int64_t now);
 };

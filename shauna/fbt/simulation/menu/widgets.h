@@ -21,6 +21,7 @@ inline constexpr ImU32 lilac_over = IM_COL32(0xe4, 0xda, 0xf6, 255);
 inline constexpr ImU32 line = IM_COL32(0xe2, 0xdc, 0xee, 255);
 inline constexpr ImU32 off = IM_COL32(0xc9, 0xb8, 0xe4, 255);
 inline constexpr ImU32 night = IM_COL32(0x1b, 0x1e, 0x26, 255);
+inline constexpr ImU32 good = IM_COL32(0x1c, 0x85, 0x5a, 255);
 inline constexpr ImU32 bad = IM_COL32(0xb0, 0x21, 0x4a, 255);
 }
 

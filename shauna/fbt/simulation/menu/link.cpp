@@ -2,6 +2,7 @@
 
 #include "shauna/fbt/simulation/core/body_poses.h"
 #include "shauna/fbt/simulation/core/custom_pose.h"
+#include "shauna/fbt/simulation/core/local_client.h"
 #include "shauna/fbt/simulation/core/log.h"
 #include "shauna/fbt/simulation/core/platform.h"
 #include "shauna/fbt/simulation/core/report.h"
@@ -14,17 +15,6 @@
 #include <set>
 #include <stdexcept>
 
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#else
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
-#endif
-
 namespace fs = std::filesystem;
 using nlohmann::json;
 using namespace std::chrono_literals;
@@ -33,114 +23,32 @@ namespace shauna::fbt::simulation::menu
 {
 namespace
 {
-#ifdef _WIN32
-using socket_type = SOCKET;
-const socket_type no_socket = INVALID_SOCKET;
-void close_socket(socket_type s)
-{
-	closesocket(s);
-}
-const DWORD patience = 2000;
-struct sockets
-{
-	sockets()
-	{
-		WSADATA data;
-		WSAStartup(MAKEWORD(2, 2), &data);
-	}
-	~sockets()
-	{
-		WSACleanup();
-	}
-};
-#else
-using socket_type = int;
-const socket_type no_socket = -1;
-void close_socket(socket_type s)
-{
-	::close(s);
-}
-const timeval patience{2, 0};
-struct sockets
-{
-};
-#endif
-
-#ifdef MSG_NOSIGNAL
-constexpr int quiet = MSG_NOSIGNAL;
-#else
-constexpr int quiet = 0;
-#endif
-
 std::string read_file(const fs::path & path)
 {
 	std::ifstream file(path, std::ios::binary);
 	return {std::istreambuf_iterator<char>(file), {}};
 }
 
-struct answer
+struct reply
 {
 	int status = 0;
 	json body;
 };
 
-struct address
+struct address : local_client
 {
-	uint16_t port = 0;
-	std::string key;
-
 	static address read(const fs::path & file)
 	{
-		const auto text = json::parse(read_file(file), nullptr, false);
-		address res;
-		if (not text.is_object() or not text.contains("url") or not text["url"].is_string() or not text.contains("key") or not text["key"].is_string())
-			return res;
-		constexpr std::string_view start = "http://127.0.0.1:";
-		const auto url = text["url"].get<std::string>();
-		if (url.starts_with(start))
-			res.port = uint16_t(std::atoi(url.c_str() + start.size()));
-		res.key = text["key"];
-		return res;
+		return {local_client::read(file)};
 	}
-
-	answer ask(const std::string & method, const std::string & what, const std::string & body = {}) const
+	reply ask(const std::string & method, const std::string & what, const std::string & body = {}) const
 	{
-		if (not port)
-			return {};
-		const auto s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-		if (s == no_socket)
-			return {};
-		setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&patience), sizeof(patience));
-		setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char *>(&patience), sizeof(patience));
-		sockaddr_in to{};
-		to.sin_family = AF_INET;
-		to.sin_port = htons(port);
-		to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		std::string text;
-		if (connect(s, reinterpret_cast<const sockaddr *>(&to), sizeof(to)) == 0)
-		{
-			const std::string request = method + " /v1/" + what + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\nAuthorization: Bearer " + key + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
-			size_t sent = 0;
-			while (sent < request.size())
-			{
-				const auto n = send(s, request.data() + sent, int(request.size() - sent), quiet);
-				if (n <= 0)
-					break;
-				sent += size_t(n);
-			}
-			char buffer[8192];
-			for (int n; text.size() < (1 << 20) and (n = int(recv(s, buffer, sizeof(buffer), 0))) > 0;)
-				text.append(buffer, size_t(n));
-		}
-		close_socket(s);
-		const auto end = text.find("\r\n\r\n");
-		if (end == std::string::npos or not text.starts_with("HTTP/1.1 "))
-			return {};
-		return {std::atoi(text.c_str() + 9), json::parse(text.substr(end + 4), nullptr, false)};
+		const auto res = local_client::ask(method, what, body);
+		return {res.status, json::parse(res.body, nullptr, false)};
 	}
 };
 
-std::string reason(const answer & a)
+std::string reason(const reply & a)
 {
 	const auto it = a.body.is_object() ? a.body.find("error") : a.body.end();
 	return a.body.is_object() and it != a.body.end() and it->is_string() ? it->get<std::string>() : std::to_string(a.status);
@@ -302,7 +210,6 @@ fs::path link::save_report()
 {
 	try
 	{
-		[[maybe_unused]] const sockets started;
 		const auto state = address::read(connection_path).ask("GET", "state");
 		const auto path = simulation::save_report(config, data, state.status == 200 ? state.body.dump(2, ' ', false, json::error_handler_t::replace) : std::string());
 		tell(format_text("report.saved", platform::to_show(path)), false);
@@ -317,7 +224,6 @@ fs::path link::save_report()
 
 void link::run(std::stop_token stop)
 {
-	[[maybe_unused]] const sockets started;
 	settings_file file(settings_path);
 	address driver;
 	bool connected = false;
@@ -368,10 +274,12 @@ void link::run(std::stop_token stop)
 					status.controllers = {hands.at("left").get<std::string>(), hands.at("right").get<std::string>()};
 					if (const auto legs = s.value("legs_by_hand", json::object()); legs.is_object())
 						status.legs = uint8_t((legs.value("left", false) ? 1 : 0) | (legs.value("right", false) ? 2 : 0));
+					if (const auto hands = s.find("buttons"); hands != s.end())
+						status.buttons = buttons_status::parse(hands->dump());
 					std::lock_guard lock(mutex);
 					now.status = status;
 				}
-				catch (const json::exception &)
+				catch (const std::exception &)
 				{
 					connected = false;
 				}

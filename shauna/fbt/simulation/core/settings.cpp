@@ -219,7 +219,9 @@ std::string settings::to_text() const
 	comment(text("help.space_drag"));
 	line("\"space_drag\": { \"enabled\": " + yes(space_drag.enabled) + ", \"speed\": " + decimal(space_drag.speed * 100) + ", \"invert\": " + yes(space_drag.invert) + ", \"vertical\": " + yes(space_drag.vertical) + " },");
 	comment(text("help.buttons"));
-	line("\"buttons\": { \"legs\": " + in_quotes(buttons.legs.to_text()) + ", \"drag\": " + in_quotes(buttons.drag.to_text()) + ", \"drag_back\": " + in_quotes(buttons.drag_back.to_text()) + " },");
+	line("\"buttons\": { \"legs\": " + in_quotes(buttons.legs.to_text()) + ", \"legs_mode\": " + in_quotes(magic_enum::enum_name(buttons.legs_mode)) +
+	     ", \"drag\": " + in_quotes(buttons.drag.to_text()) + ", \"drag_mode\": " + in_quotes(magic_enum::enum_name(buttons.drag_mode)) +
+	     ", \"drag_back\": " + in_quotes(buttons.drag_back.to_text()) + " },");
 	line("");
 	comment(text("help.headset"));
 	line("\"headset\": " + in_quotes(magic_enum::enum_name(headset)) + ",");
@@ -328,6 +330,15 @@ settings settings::parse(std::string_view text)
 		const auto found = combination::parse(written);
 		if (not found or found->hand.has_value() != value->hand.has_value())
 			throw std::runtime_error(format_text("settings.expected", std::string(key), format_text(value->hand ? "settings.buttons_hand" : "settings.buttons", written)));
+		*value = *found;
+	}
+	for (auto [key, value]: {std::pair{"legs_mode", &res.buttons.legs_mode}, std::pair{"drag_mode", &res.buttons.drag_mode}})
+	{
+		std::string written(magic_enum::enum_name(*value));
+		read(chosen, key, written);
+		const auto found = magic_enum::enum_cast<press_mode>(written);
+		if (not found)
+			throw std::runtime_error(format_text("settings.expected", std::string(key), format_text("settings.press_mode", written)));
 		*value = *found;
 	}
 

@@ -126,9 +126,19 @@ struct chaperone : stand_in::chaperonesetup
 	}
 } room;
 
+bool dashboard_open = false;
+
 struct inputs;
 struct system : stand_in::system
 {
+	bool sdk_told = false;
+	vr::EVRInitError SetSDKVersion(uint32_t major, uint32_t, uint32_t) override
+	{
+		check(major == 2, "dice con qué versión se hizo");
+		sdk_told = true;
+		return vr::VRInitError_None;
+	}
+
 	glm::vec3 hand{0.3f, 1.1f, -0.2f};
 	std::vector<uint32_t> events;
 	bool quitting = false;
@@ -195,6 +205,7 @@ struct inputs : stand_in::input
 {
 	bool from_file = false;
 	std::string pressed[2];
+	bool none = false;
 	int frame = 0;
 	bool second_time = false;
 	bool dragging = false, resetting = false;
@@ -230,6 +241,8 @@ struct inputs : stand_in::input
 			std::ifstream file(shauna::fbt::simulation::platform::data_directory() / "press.txt");
 			for (auto & i: pressed)
 				std::getline(file, i);
+			dashboard_open = pressed[0].contains('M');
+			none = pressed[0].contains('N');
 			return vr::VRInputError_None;
 		}
 		step(++frame);
@@ -244,20 +257,22 @@ struct inputs : stand_in::input
 	}
 	bool down(vr::VRActionHandle_t action, vr::VRInputValueHandle_t hand) const
 	{
+		if (dashboard_open)
+			return false;
 		return pressed[hand == right_hand].find(" TGSAB"[action]) != std::string::npos;
 	}
 	vr::EVRInputError GetDigitalActionData(vr::VRActionHandle_t action, vr::InputDigitalActionData_t * data, uint32_t, vr::VRInputValueHandle_t hand) override
 	{
 		if (action < stick or action > button_b)
 			return vr::VRInputError_WrongType;
-		*data = {.bActive = true, .activeOrigin = hand, .bState = down(action, hand)};
+		*data = {.bActive = not none, .activeOrigin = hand, .bState = down(action, hand)};
 		return vr::VRInputError_None;
 	}
 	vr::EVRInputError GetAnalogActionData(vr::VRActionHandle_t action, vr::InputAnalogActionData_t * data, uint32_t, vr::VRInputValueHandle_t hand) override
 	{
 		if (action != trigger and action != grip)
 			return vr::VRInputError_WrongType;
-		*data = {.bActive = true, .activeOrigin = hand, .x = down(action, hand) ? 0.9f : 0.1f};
+		*data = {.bActive = not none, .activeOrigin = hand, .x = down(action, hand) ? 0.9f : 0.1f};
 		return vr::VRInputError_None;
 	}
 	vr::EVRInputError GetOriginTrackedDeviceInfo(vr::VRInputValueHandle_t origin, vr::InputOriginInfo_t * info, uint32_t) override
@@ -312,13 +327,13 @@ struct inputs : stand_in::input
 		if (n == 65)
 			check(close_to(room.now().position, left_at), "al soltar se queda ahí");
 		if (n == 70)
-			headset.events.push_back(vr::VREvent_DashboardActivated);
+			dashboard_open = true;
 		if (n == 72)
 			dragging = true;
 		if (n == 82)
 		{
 			check(close_to(room.now().position, left_at), "con el menú de SteamVR abierto no se arrastra");
-			headset.events.push_back(vr::VREvent_DashboardDeactivated);
+			dashboard_open = false;
 		}
 		if (n == 88)
 		{
@@ -398,6 +413,14 @@ struct overlay : stand_in::overlay
 	uint32_t pictures = 0;
 	uint32_t last = 0;
 	size_t step = 0;
+	bool IsDashboardVisible() override
+	{
+		return dashboard_open;
+	}
+	const char * GetOverlayErrorNameFromEnum(vr::EVROverlayError) override
+	{
+		return "VROverlayError_RequestFailed";
+	}
 	std::filesystem::path order = shauna::fbt::simulation::platform::data_directory() / "press-chest";
 
 	vr::EVROverlayError CreateDashboardOverlay(const char * key, const char * name, vr::VROverlayHandle_t * main, vr::VROverlayHandle_t * thumbnail) override
@@ -421,6 +444,8 @@ struct overlay : stand_in::overlay
 	{
 		if (handle != menu or bytes != 4 or float(width) != size.v[0] or float(height) != size.v[1])
 			check(false, "el dibujo tiene su tamaño");
+		if (width > 1300)
+			return vr::VROverlayError_RequestFailed;
 		uint32_t sum = 0;
 		for (uint32_t i = 0; i < width * height; ++i)
 			sum = sum * 31 + static_cast<uint32_t *>(pixels)[i];
@@ -475,18 +500,19 @@ struct applications : stand_in::applications
 class core
 {
 public:
-	virtual vr::EVRInitError Init(vr::EVRApplicationType type, const char *)
+	virtual vr::EVRInitError Init(vr::EVRApplicationType type, const char * startup)
 	{
 		const auto path = shauna::fbt::simulation::platform::data_directory() / (is_menu() ? "menu-test.txt" : "space-drag-test.txt");
 		buttons.second_time = std::filesystem::exists(path);
 		buttons.from_file = std::filesystem::exists(path.parent_path() / "press.txt");
 		result.open(path, std::ios::app);
-		check(type == vr::VRApplication_Overlay, "se conecta");
+		check(type == vr::VRApplication_Overlay and not startup, "se conecta");
 		return vr::VRInitError_None;
 	}
 	virtual void Cleanup()
 	{
 		check(not room.preview, "al cerrarse todo queda en su sitio");
+		check(headset.sdk_told, "sigue los pasos de VR_Init");
 		result << "cerrado" << std::endl;
 	}
 	virtual vr::EVRInitError IsInterfaceVersionValid(const char *)
@@ -526,7 +552,7 @@ public:
 } client;
 }
 
-SHAUNA_FBT_SIMULATION_EXPORT void * HmdClientCoreFactory(const char * name, int *)
+SHAUNA_FBT_SIMULATION_EXPORT void * VRClientCoreFactory(const char * name, int *)
 {
 	return std::strcmp(name, "IVRClientCore_003") ? nullptr : &client;
 }

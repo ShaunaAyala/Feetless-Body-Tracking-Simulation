@@ -4,7 +4,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <string>
 
 namespace shauna::fbt::simulation
 {
@@ -26,7 +28,7 @@ public:
 	bool gone() const;
 };
 
-std::unique_ptr<vr_client> connect_to_steamvr(const parent &, const char * log_key);
+std::unique_ptr<vr_client> connect_to_steamvr(const parent &, const char * log_key, const std::function<void(const std::string &)> & failed = {});
 
 void say_who_it_is(vr_client &, const std::filesystem::path & manifest, const char * application_key);
 

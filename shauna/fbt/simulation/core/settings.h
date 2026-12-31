@@ -67,7 +67,9 @@ struct settings
 	struct button_choices
 	{
 		combination legs{.held = trigger | stick, .hand = {}};
+		press_mode legs_mode = press_mode::toggle;
 		combination drag{.held = stick, .hand = 1};
+		press_mode drag_mode = press_mode::hold;
 		combination drag_back{.held = stick, .hand = 0};
 		bool operator==(const button_choices &) const = default;
 	} buttons;

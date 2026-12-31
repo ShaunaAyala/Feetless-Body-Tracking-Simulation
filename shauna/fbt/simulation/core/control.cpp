@@ -113,6 +113,7 @@ http_response control::answer(const http_request & r)
 	        {"PATCH", "/v1/settings", [&] { return change_settings(r.body); }},
 	        {"GET", "/v1/poses", [&] { return list_poses(); }},
 	        {"POST", "/v1/poses", [&] { return add_poses(r.body); }},
+	        {"POST", "/v1/buttons", [&] { return set_buttons(r.body); }},
 	        {"POST", "/v1/calibrate", [&] {
 		         {
 			         std::lock_guard lock(mutex);
@@ -146,6 +147,9 @@ http_response control::answer(const http_request & r)
 http_response control::state()
 {
 	std::lock_guard lock(mutex);
+	auto hands = buttons;
+	if (std::chrono::steady_clock::now() - buttons_told > std::chrono::milliseconds(1500))
+		hands = {.connected = false, .paused = false, .error = buttons.error};
 	return good({
 	        {"name", names::id},
 	        {"version", SHAUNA_FBT_SIMULATION_VERSION},
@@ -159,7 +163,18 @@ http_response control::state()
 	        {"headset_unsure", now.headset_unsure},
 	        {"controllers", {{"left", now.controllers[0]}, {"right", now.controllers[1]}}},
 	        {"legs_by_hand", {{"left", bool(now.legs & 1)}, {"right", bool(now.legs & 2)}}},
+	        {"buttons", json::parse(hands.to_text())},
 	});
+}
+
+http_response control::set_buttons(const std::string & text)
+{
+	const auto next = buttons_status::parse(text);
+	std::lock_guard lock(mutex);
+	buttons = next;
+	buttons_told = std::chrono::steady_clock::now();
+	new_buttons = next;
+	return good(json::object());
 }
 
 http_response control::list_poses()

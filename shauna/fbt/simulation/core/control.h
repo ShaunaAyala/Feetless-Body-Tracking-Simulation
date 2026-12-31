@@ -1,17 +1,20 @@
 #pragma once
 
 #include "shauna/fbt/simulation/core/body_posture.h"
+#include "shauna/fbt/simulation/core/buttons.h"
 #include "shauna/fbt/simulation/core/local_server.h"
 #include "shauna/fbt/simulation/core/settings.h"
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace shauna::fbt::simulation
@@ -31,6 +34,7 @@ public:
 		bool headset_unsure = false;
 		std::array<std::string, 2> controllers;
 		uint8_t legs = 0;
+		buttons_status buttons;
 	};
 	struct pose_list
 	{
@@ -51,6 +55,11 @@ public:
 	{
 		return calibration.exchange(false);
 	}
+	std::optional<buttons_status> take_buttons()
+	{
+		std::lock_guard lock(mutex);
+		return std::exchange(new_buttons, std::nullopt);
+	}
 
 private:
 	const std::filesystem::path settings_path, poses_path, connection_path;
@@ -58,6 +67,9 @@ private:
 	std::mutex mutex;
 	status now;
 	std::map<body_posture, pose_list> poses;
+	buttons_status buttons;
+	std::chrono::steady_clock::time_point buttons_told{};
+	std::optional<buttons_status> new_buttons;
 	std::atomic<bool> changed = false;
 	std::atomic<bool> calibration = false;
 	std::atomic<uint16_t> port = 0;
@@ -68,5 +80,6 @@ private:
 	http_response list_poses();
 	http_response change_settings(const std::string & patch);
 	http_response add_poses(const std::string & text);
+	http_response set_buttons(const std::string & text);
 };
 }

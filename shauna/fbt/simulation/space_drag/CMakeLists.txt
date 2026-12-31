@@ -1,4 +1,4 @@
-add_library(shauna_fbt_simulation_dragger STATIC dragger.cpp room.cpp)
+add_library(shauna_fbt_simulation_dragger STATIC dragger.cpp messenger.cpp room.cpp)
 target_include_directories(shauna_fbt_simulation_dragger SYSTEM PUBLIC ${PROJECT_SOURCE_DIR}/third_party/openvr)
 target_link_libraries(shauna_fbt_simulation_dragger PUBLIC shauna_fbt_simulation_core)
 

@@ -137,7 +137,7 @@ A cuatro patas las rodillas se quedan en el suelo, así que solo la cadera y los
 
 Para mover una pierna, **aprieta el gatillo y hunde el stick** de ese lado: el mando vibra y la pierna sigue tu mano. Haz lo mismo otra vez para soltarla.
 
-En **Mandos** se eligen otros botones, tocándolos en el dibujo o debajo. Se pueden combinar varios. Funciona con los mandos de Quest, Index, HP Reverb y Windows Mixed Reality; con otros, asígnalos antes en SteamVR, en **Ajustes → Mandos → Administrar asignaciones de mandos → FBT Simulation**.
+En **Mandos** se eligen otros botones, tocándolos en el dibujo o debajo. Se pueden combinar varios, y decidir si se **alternan** (una vez para empezar y otra para soltar) o se **mantienen**: la pierna se suelta al dejar los botones, y para seguir basta con uno. Con SteamVR abierto, el botón que aprietas se marca en el dibujo, y si algo falla dice qué. Funciona con los mandos de Quest, Index, HP Reverb y Windows Mixed Reality; con otros, asígnalos antes en SteamVR, en **Ajustes → Mandos → Administrar asignaciones de mandos → FBT Simulation**.
 
 El juego también recibe esos botones. Si el gesto de una mano se queda bloqueado en VRChat, elige una combinación sin el stick.
 
@@ -164,7 +164,7 @@ Añade `Authorization: Bearer <key>` a cada petición. El puerto y la clave camb
 
 | Petición | Qué hace |
 |---|---|
-| `GET state` | Postura, estatura, suelo, visor, mandos y qué piernas siguen una mano. `calibrations` sube cada vez que calibra |
+| `GET state` | Postura, estatura, suelo, visor, mandos, sus botones y qué piernas siguen una mano. `calibrations` sube cada vez que calibra |
 | `GET settings` | Los ajustes, con los nombres de `settings.json` |
 | `PATCH settings` | Cambia solo lo que envíes, como `{"height_cm": 165}`. Se guarda en `settings.json` |
 | `GET poses` | Los nombres de las poses de cada postura y la elegida |

@@ -39,7 +39,8 @@ Poses y animaciones
 
 Mover las piernas con las manos
  1. Aprieta el gatillo y, sin soltarlo, hunde el stick del mismo mando. El mando vibra y esa pierna sigue tu mano.
- 2. Haz lo mismo otra vez para soltarla.
+ 2. Haz lo mismo otra vez para soltarla. Con «Mantener (hold)», en «Mandos», se suelta al dejar los botones: basta con
+    seguir apretando uno de los dos.
  3. Los botones se cambian en el menú, en «Mandos»: tócalos en el dibujo del mando. El juego también los recibe. Si el gesto de una mano
     se queda bloqueado en VRChat, elige una combinación sin el stick.
 
@@ -56,6 +57,7 @@ Qué mirar en la prueba
  - Al girarte, agacharte, sentarte en una silla, sentarte en el suelo y acostarte: ¿el cuerpo hace lo mismo que tú?
  - ¿Los codos están en su sitio? Si no, puede ser la pose de agarre de tus mandos.
  - ¿Va suave, o tiembla o llega tarde? En «Cuerpo» hay dos barras de suavizado: una para el cuerpo y otra para las piernas.
+ - En «Mandos», con SteamVR abierto: ¿dice que los botones llegan, y se marca en el dibujo el que aprietas?
  - Gatillo y stick: ¿vibra el mando, y la pierna de ese lado sigue tu mano? ¿Se suelta al repetirlo?
  - Con el space drag activado: ¿el mundo sigue a la mano, el cuerpo se mueve contigo y el stick izquierdo lo deja como estaba?
  - El menú dentro de SteamVR: ¿se ve bien, no parpadea y los botones responden?
@@ -108,7 +110,8 @@ Poses and animations
 
 Moving the legs with your hands
  1. Pull the trigger and, without releasing it, push in the stick of the same controller. It vibrates, and that leg follows your hand.
- 2. Do the same again to let it go.
+ 2. Do the same again to let it go. With "Hold", in "Controllers", it lets go when you release the buttons:
+    keeping one of them pressed is enough.
  3. The buttons are changed in the menu, in "Controllers": press them on the drawing of the controller. The game gets them too. If the
     gesture of a hand stays locked in VRChat, choose a combination without the stick.
 
@@ -125,6 +128,7 @@ What to look at
  - When you turn, crouch, sit on a chair, sit on the floor and lie down: does the body do the same as you?
  - Are the elbows in their place? If not, it may be the grip pose of your controllers.
  - Is it smooth, or does it shake or arrive late? "Body" has two smoothing bars: one for the body and one for the legs.
+ - In "Controllers", with SteamVR open: does it say that the buttons arrive, and does the one that you press light up?
  - Trigger and stick: does the controller vibrate, and does the leg of that side follow your hand? Does it let go the second time?
  - With space drag on: does the world follow your hand, does the body move with you, and does the left stick put it back?
  - The menu inside SteamVR: does it look right, without flickering, and do the buttons answer?
