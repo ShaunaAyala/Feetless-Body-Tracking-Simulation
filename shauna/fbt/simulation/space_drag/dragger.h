@@ -1,9 +1,11 @@
 #pragma once
 
+#include "shauna/fbt/simulation/core/buttons.h"
 #include "shauna/fbt/simulation/space_drag/room.h"
 #include "shauna/fbt/simulation/core/settings.h"
 #include "shauna/fbt/simulation/core/space_drag.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -14,26 +16,42 @@ class dragger
 {
 	vr::IVRSystem & system;
 	vr::IVRInput & input;
+	vr::IVRDebug & driver;
 	room space;
 	space_drag drag;
+	leg_buttons legs;
 	vr::VRActionSetHandle_t set = vr::k_ulInvalidActionSetHandle;
-	vr::VRActionHandle_t pull = vr::k_ulInvalidActionHandle;
-	vr::VRActionHandle_t back = vr::k_ulInvalidActionHandle;
+	std::array<vr::VRActionHandle_t, button_names.size()> actions{};
 	vr::VRActionHandle_t haptic = vr::k_ulInvalidActionHandle;
-	vr::VRInputValueHandle_t held = vr::k_ulInvalidInputValueHandle;
+	std::array<vr::VRInputValueHandle_t, 2> sides{};
+	int held = 0;
+	int64_t held_since = 0;
 	bool dashboard = false;
 	bool known = false;
 	uint64_t universe = 0;
+	bool dragged = false;
+
+	uint8_t told = 0;
+	uint8_t asked = 0;
+	int64_t next_tell = 0;
+	bool no_answer = false;
+	std::array<uint8_t, 2> pressed{};
+	std::array<std::optional<uint8_t>, 2> available;
+	bool drag_blocked = false, back_blocked = false;
+	int lines = 0;
 
 	void start_over();
 	uint64_t current_universe();
-	std::optional<vr::VRInputValueHandle_t> pressed(vr::VRActionHandle_t);
+	void read(int side);
+	void move_legs(const settings &, int64_t now);
+	void tell_driver(int64_t now);
+	void move_room(const settings &, int64_t now);
 	std::optional<glm::vec3> hand();
-	void pulse(float duration, vr::VRInputValueHandle_t = vr::k_ulInvalidInputValueHandle);
+	void pulse(float duration, int side);
 
 public:
-	dragger(vr::IVRSystem &, vr::IVRInput &, vr::IVRChaperoneSetup &, const std::filesystem::path & actions);
+	dragger(vr::IVRSystem &, vr::IVRInput &, vr::IVRChaperoneSetup &, vr::IVRDebug &, const std::filesystem::path & actions);
 
-	bool update(const settings::drag &, int64_t now);
+	bool update(const settings &, int64_t now);
 };
 }

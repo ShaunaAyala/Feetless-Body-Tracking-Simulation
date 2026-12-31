@@ -5,6 +5,14 @@
 
 using namespace shauna::fbt::simulation;
 
+struct pose_of_grip
+{
+	body_solver::pose operator()(const grip_offset & offset) const
+	{
+		return to_grip({{0, 0, 0}, Eigen::Quaternionf::Identity()}, offset);
+	}
+};
+
 int main()
 {
 	const char * model = R"({
@@ -33,6 +41,16 @@ int main()
 		CHECK(left->position[2] > 0.08);
 	}
 	CHECK(not known_grip("something_new", 0));
+	const pose_of_grip still_hand;
+	for (const char * type: {"oculus_touch", "knuckles", "vive_controller", "holographic_controller"})
+	{
+		for (int side: {0, 1})
+		{
+			const auto real = still_hand(*known_grip(type, side)), general = still_hand(general_grip()), nothing = still_hand({});
+			CHECK((real.position - general.position).norm() < 0.03f and real.orientation.angularDistance(general.orientation) < 0.27f);
+			CHECK((real.position - nothing.position).norm() > 0.09f);
+		}
+	}
 
 	const body_solver::pose raw{{1, 2, 3}, Eigen::Quaternionf(Eigen::AngleAxisf(std::numbers::pi_v<float> / 2, Eigen::Vector3f::UnitY()))};
 	const auto moved = to_grip(raw, {{0, 0, 0.1f}, {90, 0, 0}});

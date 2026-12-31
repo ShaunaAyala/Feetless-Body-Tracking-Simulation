@@ -1,9 +1,14 @@
 #include "check.h"
 #include "http_client.h"
+#include "udp_listener.h"
 #include "shauna/fbt/simulation/driver/devices.h"
 #include "shauna/fbt/simulation/core/body_simulation.h"
+#include "shauna/fbt/simulation/core/device_names.h"
+#include "shauna/fbt/simulation/core/report.h"
 #include "shauna/fbt/simulation/core/text.h"
+#include "shauna/fbt/simulation/core/vrchat_triggers.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -402,16 +407,16 @@ int test_space_drag()
 	wait(1500ms);
 	CHECK(not fs::exists(results));
 
-	write_settings(R"(, "space_drag": {"enabled": true})");
+	write_settings(R"(, "legs_by_hand": false, "space_drag": {"enabled": true})");
 	wait(12s, [&] { return written("listo"); });
 	CHECK(written("listo"));
-	write_settings("");
+	write_settings(R"(, "legs_by_hand": false)");
 	wait(5s, [&] { return written("cerrado"); });
 	CHECK(written("cerrado"));
 	CHECK(not written("SteamVR se cierra"));
 	CHECK(not logged("se ha cerrado solo"));
 
-	write_settings(R"(, "space_drag": {"enabled": true})");
+	write_settings(R"(, "legs_by_hand": false, "space_drag": {"enabled": true})");
 	wait(6s, [&] { return logged("se ha cerrado solo"); });
 	CHECK(logged("se ha cerrado solo"));
 	CHECK(written("SteamVR se cierra"));
@@ -419,6 +424,130 @@ int test_space_drag()
 	if (failures)
 		std::printf("%s%s", content().c_str(), host.log.c_str());
 
+	for (auto & [_, i]: host.trackers)
+		i.driver->Deactivate();
+	provider->Cleanup();
+	std::error_code ec;
+	fs::remove_all(directory, ec);
+	return finish();
+}
+
+int test_legs()
+{
+	std::atomic<bool> working = true;
+	std::jthread between([&](std::stop_token stop) {
+		for (std::streamoff done = 0; not stop.stop_requested(); std::this_thread::sleep_for(10ms))
+		{
+			std::ifstream file(directory / "requests.txt", std::ios::binary);
+			file.seekg(done);
+			for (std::string line; std::getline(file, line) and not file.eof(); done = file.tellg())
+			{
+				if (line.ends_with('\r'))
+					line.pop_back();
+				char answer[256];
+				if (auto * driver = tracker("shauna_fbt_simulation_waist").driver; driver and working)
+					driver->DebugRequest(line.c_str(), answer, sizeof(answer));
+			}
+		}
+	});
+	auto press = [](const std::string & left, const std::string & right = {}) {
+		std::ofstream(directory / "press.tmp") << left << "\n" << right << "\n";
+		fs::rename(directory / "press.tmp", directory / "press.txt");
+		wait(150ms);
+	};
+	auto read = [](const char * name) {
+		std::stringstream text;
+		text << std::ifstream(directory / name).rdbuf();
+		return text.str();
+	};
+	auto lift = [](int device, float up) {
+		for (int i = 0; i < 30; ++i)
+		{
+			{
+				std::lock_guard lock(host.mutex);
+				host.devices[device].current->position.y() += up / 30;
+			}
+			wait(15ms);
+		}
+		wait(600ms);
+	};
+	auto height = [](const char * side) { return position(std::string("shauna_fbt_simulation_") + side + "_foot").y(); };
+
+	wait(12s, [&] { return read("log-space-drag.txt").find("listos") != std::string::npos and tracked("shauna_fbt_simulation_left_foot"); });
+	wait(2500ms);
+	const float left = height("left"), right = height("right");
+	press("S");
+	press("");
+	press("T");
+	press("");
+	lift(1, 0.3f);
+	CHECK(std::abs(height("left") - left) < 0.02f);
+	lift(1, -0.3f);
+
+	press("TS");
+	press("");
+	const auto connection = nlohmann::json::parse(read("connection.json"));
+	const std::string key = connection["key"];
+	const auto state = nlohmann::json::parse(ask(uint16_t(std::stoi(connection["url"].get<std::string>().substr(17))), key, "GET", "/v1/state").body);
+	CHECK(state["legs_by_hand"]["left"] == true and state["legs_by_hand"]["right"] == false);
+	lift(1, 0.3f);
+	std::printf("El pie izquierdo sube %.0f cm y el derecho %.0f cm\n", (height("left") - left) * 100, (height("right") - right) * 100);
+	CHECK(height("left") - left > 0.1f);
+	CHECK(std::abs(height("right") - right) < 0.02f);
+	press("ST");
+	press("");
+	wait(1s);
+	CHECK(std::abs(height("left") - left) < 0.02f);
+	CHECK(logged("Pierna izquierda: la mano se movió hasta 30 cm"));
+	CHECK(logged("Mano izquierda: SteamVR repite la misma posición"));
+
+	auto times = [&] {
+		const auto log = read("log-space-drag.txt");
+		int res = 0;
+		for (size_t at = 0; (at = log.find("Pierna derecha: sigue", at)) != std::string::npos; ++at)
+			++res;
+		return res;
+	};
+	write_settings(R"(, "space_drag": {"enabled": true})");
+	wait(2500ms);
+	press("", "S");
+	press("", "TS");
+	press("");
+	CHECK(times() == 1);
+	press("", "TS");
+	press("");
+	press("", "S");
+	wait(500ms);
+	press("", "TS");
+	press("");
+	CHECK(times() == 1);
+
+	write_settings(R"(, "buttons": {"legs": "grip + a"})");
+	wait(2500ms);
+	press("", "TS");
+	press("");
+	lift(3, 0.3f);
+	CHECK(std::abs(height("right") - right) < 0.02f);
+	lift(3, -0.3f);
+	press("", "GA");
+	press("");
+	lift(3, 0.3f);
+	CHECK(height("right") - right > 0.1f);
+	working = false;
+	wait(2500ms);
+	CHECK(std::abs(height("right") - right) < 0.02f);
+	CHECK(logged("ha dejado de avisar"));
+	CHECK(read("space-drag-test.txt").find("FALLO") == std::string::npos);
+
+	const auto report = make_report(directory, directory, state.dump());
+	for (const char * part: {"grip + a", "Pierna izquierda: sigue a la mano", "Mano izquierda: pulsa trigger + stick", "SteamVR entrega trigger + grip + stick + a + b", "Visor de prueba", SHAUNA_FBT_SIMULATION_VERSION})
+		CHECK(report.find(part) != std::string::npos);
+	CHECK(report.find(key) == std::string::npos);
+	if (failures)
+		std::printf("%s", report.c_str());
+
+	between.request_stop();
+	between.join();
 	for (auto & [_, i]: host.trackers)
 		i.driver->Deactivate();
 	provider->Cleanup();
@@ -441,7 +570,7 @@ int test_menu()
 
 	wait(300ms);
 	CHECK(state()["tracked"] == true and state()["posture"] == "standing" and state()["height_cm"] == 170.0);
-	CHECK(state()["headset"] == "Visor de prueba" and state()["controllers"]["right"] == "Mando derecho");
+	CHECK(state()["headset"] == "Visor de prueba" and state()["controllers"]["left"] == "Touch" and state()["controllers"]["right"] == "Index");
 	CHECK(nlohmann::json::parse(ask(port, key, "GET", "/v1/poses").body)["chair"]["titles"].size() >= 8);
 
 	CHECK(ask(port, key, "PATCH", "/v1/settings", R"({"height_cm": 180, "trackers": {"feet": false}})").status == 200);
@@ -454,11 +583,266 @@ int test_menu()
 	wait(400ms, [&] { return state()["calibrations"] == before + 1; });
 	CHECK(state()["calibrations"] == before + 1);
 
+	const auto results = directory / "menu-test.txt";
+	auto written = [&](std::string_view what) {
+		std::stringstream content;
+		content << std::ifstream(results).rdbuf();
+		return content.str().find(what) != std::string::npos;
+	};
+	wait(8s, [&] { return written("dibujado"); });
+	CHECK(written("dibujado"));
+	CHECK(tracked("shauna_fbt_simulation_chest"));
+	std::ofstream(directory / "press-chest") << "1";
+	wait(4s, [&] { return not tracked("shauna_fbt_simulation_chest"); });
+	CHECK(not tracked("shauna_fbt_simulation_chest") and tracked("shauna_fbt_simulation_waist"));
+	CHECK(ask(port, key, "PATCH", "/v1/settings", R"({"advanced": {"steamvr_menu": false}})").status == 200);
+	wait(4s, [&] { return written("cerrado"); });
+	CHECK(written("se quita de la barra") and written("cerrado") and not written("FALLO"));
+	CHECK(not logged("se ha cerrado solo"));
+	if (failures)
+	{
+		std::stringstream content;
+		content << std::ifstream(results).rdbuf() << std::ifstream(directory / "log-menu-steamvr.txt").rdbuf();
+		std::puts(content.str().c_str());
+	}
+
 	CHECK(ask(port, key, "PATCH", "/v1/settings", R"({"advanced": {"local_connection": false}})").status == 200);
 	wait(1s, [&] { return not fs::exists(connection); });
 	CHECK(not fs::exists(connection));
 	CHECK(ask(port, key, "GET", "/v1/state").status == 0);
 	CHECK(tracked("shauna_fbt_simulation_waist"));
+
+	for (auto & [_, i]: host.trackers)
+		i.driver->Deactivate();
+	provider->Cleanup();
+	if (failures)
+		std::puts(host.log.c_str());
+	std::error_code ec;
+	fs::remove_all(directory, ec);
+	return finish();
+}
+
+int test_calibration(const pose & head)
+{
+	udp_listener vrchat;
+	const auto more = ", \"advanced\": {\"vrchat_port\": " + std::to_string(vrchat.port()) + "}";
+	write_settings(more);
+	wait(3s, [] { return tracked("shauna_fbt_simulation_waist"); });
+	wait(1500ms);
+	auto count = [](const fs::path & file) {
+		std::ifstream text(file);
+		return std::count(std::istreambuf_iterator<char>(text), {}, '\n');
+	};
+	const auto played = directory / "played.txt";
+	CHECK(count(played) == 0);
+	auto arms = [&](float out, float down) {
+		std::lock_guard lock(host.mutex);
+		for (int side = 0; side < 2; ++side)
+		{
+			const auto left_grip = grip_offset{{0.02, 0.03, 0.09}, {35, 5, 0}};
+			const pose hand{head.position + head.orientation * Eigen::Vector3f((side ? 1 : -1) * out, -down, 0), head.orientation};
+			host.devices[side ? 3 : 1].current = controller_for(hand, side ? *known_grip("knuckles", 1) : left_grip);
+		}
+	};
+	arms(0.75, 0.2);
+	wait(2s);
+	CHECK(not logged("Pose en T"));
+	wait(1500ms, [] { return logged("Pose en T"); });
+	CHECK(logged("Pose en T"));
+	wait(300ms);
+#ifndef _WIN32
+	CHECK(count(played) == 1);
+#endif
+	arms(0.3, 0.7);
+	wait(500ms);
+	CHECK(vrchat.read().empty());
+
+	fs::create_directories(directory / "VRChat");
+	std::ofstream log(directory / "VRChat" / "output_log_2026-12-31_20-00-00.txt", std::ios::binary);
+	auto write = [&](const std::string & text) {
+		log << "2026.12.31 20:00:01 Debug      -  [VRCTrackingManager] [IK Debug Log] " << text << "\r\n";
+		log.flush();
+	};
+	write("Nothing yet");
+	wait(3500ms);
+	write("Preparing for calibration...");
+	wait(1s);
+	CHECK(logged("el cuerpo simulado se pone recto"));
+	const auto on = osc_message("/input/UseLeft", 1), off = osc_message("/input/UseLeft", 0);
+	auto first = vrchat.read();
+	CHECK(not first.empty() and first.front() == off and std::ranges::find(first, on) == first.end());
+	std::vector<std::string> all;
+	wait(2s, [&] {
+		const auto next = vrchat.read();
+		all.insert(all.end(), next.begin(), next.end());
+		return std::ranges::find(all, on) != all.end();
+	});
+	CHECK(std::ranges::find(all, on) != all.end());
+	write("Calibrating trackers...");
+	wait(2500ms);
+	all = vrchat.read();
+	CHECK(std::ranges::find(all, off) != all.end() and std::ranges::find(all, on) == all.end());
+	CHECK(logged("VRChat ha calibrado los trackers") and logged("VRChat ha terminado de calibrar"));
+	CHECK(not logged("no ha respondido"));
+#ifndef _WIN32
+	CHECK(count(played) == 2);
+#endif
+
+	write_settings(more + ", \"vrchat_calibration\": false, \"calibration_sound\": false");
+	wait(1500ms);
+	write("Preparing for calibration...");
+	wait(2s);
+	write("Calibrating trackers...");
+	wait(1s);
+	CHECK(vrchat.read().empty());
+#ifndef _WIN32
+	CHECK(count(played) == 2);
+#endif
+	CHECK(not logged("No se puede hacer sonar"));
+
+	for (auto & [_, i]: host.trackers)
+		i.driver->Deactivate();
+	provider->Cleanup();
+	if (failures)
+		std::puts(host.log.c_str());
+	log.close();
+	std::error_code ec;
+	fs::remove_all(directory, ec);
+	return finish();
+}
+
+struct simulated
+{
+	const char * name;
+	device_info headset;
+	device_info controller;
+	grip_offset grip;
+	enum
+	{
+		by_model,
+		by_table,
+		general,
+	} source;
+	bool sides = true;
+	bool known = true;
+	bool invented = false;
+	bool unsure = false;
+};
+
+int test_headsets(const std::function<pose(float)> & hand)
+{
+	write_settings(R"(, "advanced": {"steamvr_menu": false})");
+	const auto connection = directory / "connection.json";
+	wait(4s, [&] { return tracked("shauna_fbt_simulation_waist") and fs::exists(connection); });
+	wait(2500ms);
+	std::stringstream text;
+	text << std::ifstream(connection).rdbuf();
+	const auto json = nlohmann::json::parse(text.str(), nullptr, false);
+	CHECK(json.is_object());
+	const uint16_t port = uint16_t(std::stoi(json["url"].get<std::string>().substr(17)));
+	const std::string key = json["key"];
+	auto state = [&] { return nlohmann::json::parse(ask(port, key, "GET", "/v1/state").body); };
+
+	std::map<std::string, Eigen::Vector3f> right_place;
+	for (const auto & [serial, _]: joints)
+		right_place[serial] = position(serial);
+
+	const auto touch = *known_grip("oculus_touch", 0), index = *known_grip("knuckles", 0), wand = *known_grip("vive_controller", 0), mixed = *known_grip("holographic_controller", 0);
+	const device_info quest_2_touch{"Miramar (left Controller)", "Oculus", "oculus", "oculus_touch", "oculus_quest2_controller_left"};
+	const device_info touch_plus{"Meta Quest 3 (left Controller)", "Meta", "oculus", "oculus_touch", "oculus_quest_plus_controller_left"};
+	const device_info knuckles{"Knuckles left", "Valve", "lighthouse", "knuckles", "{indexcontroller}valve_controller_knu_1_0_left"};
+	const device_info vive_wand{"Vive. Controller MV", "HTC", "lighthouse", "vive_controller", "vr_controller_vive_1_5"};
+	const grip_offset other{{0.004f, -0.012f, 0.115f}, {25, 3, 0}};
+	using s = simulated;
+	const std::vector<simulated> all{
+	        {.name = "Meta Quest 2", .headset = {"Miramar", "Oculus", "oculus", "", "generic_hmd"}, .controller = quest_2_touch, .grip = touch, .source = s::by_table, .unsure = true},
+	        {.name = "Meta Quest 3 / 3S", .headset = {"Meta Quest 3", "Oculus", "oculus", "", ""}, .controller = touch_plus, .grip = other, .source = s::by_model, .invented = true, .unsure = true},
+	        {.name = "Meta Quest 3", .headset = {"Meta Quest 3", "Meta", "vrlink", "", ""}, .controller = touch_plus, .grip = other, .source = s::by_model, .invented = true},
+	        {.name = "Meta Quest 3S", .headset = {"Meta Quest 3S", "Meta", "vrlink", "", ""}, .controller = touch_plus, .grip = other, .source = s::by_model, .invented = true},
+	        {.name = "Meta Quest 3S", .headset = {"Ventura", "Oculus", "oculus", "", ""}, .controller = touch_plus, .grip = other, .source = s::by_model},
+	        {.name = "Meta Quest Pro", .headset = {"Meta Quest Pro", "Oculus", "oculus", "", "generic_hmd"}, .controller = {"Meta Quest Pro (left Controller)", "Meta", "oculus", "oculus_touch", "oculus_quest_pro_controller_left"}, .grip = touch, .source = s::by_table},
+	        {.name = "Oculus Rift S", .headset = {"Oculus Rift S", "Oculus", "oculus", "rift", "generic_hmd"}, .controller = {"Oculus Rift S (left Controller)", "Oculus", "oculus", "oculus_touch", "oculus_rifts_controller_left"}, .grip = touch, .source = s::by_table},
+	        {.name = "PICO 4", .headset = {"PICO 4", "ByteDance", "vrlink", "", "generic_hmd"}, .controller = {"PICO 4 (left Controller)", "ByteDance", "vrlink", "pico_controller", "{vrlink}/rendermodels/pico_4_controller_left"}, .grip = other, .source = s::by_model},
+	        {.name = "Valve Index", .headset = {"Index", "Valve", "lighthouse", "indexhmd", ""}, .controller = knuckles, .grip = index, .source = s::by_table},
+	        {.name = "HTC Vive", .headset = {"Vive. MV", "HTC", "lighthouse", "vive", "generic_hmd"}, .controller = vive_wand, .grip = wand, .source = s::by_table, .sides = false},
+	        {.name = "HTC Vive Pro 2", .headset = {"VIVE_Pro 2 MV", "HTC", "lighthouse", "vive_pro", ""}, .controller = knuckles, .grip = index, .source = s::by_table, .invented = true},
+	        {.name = "HTC Vive Cosmos", .headset = {"Vive Cosmos", "HTC", "vive_eyes", "vive_cosmos", ""}, .controller = {"Vive Cosmos Controller left", "HTC", "vive_eyes", "vive_cosmos_controller", "cosmos_left"}, .grip = other, .source = s::general, .invented = true},
+	        {.name = "HP Reverb G2", .headset = {"HP Reverb G2", "WindowsMR", "holographic", "holographic_hmd", ""}, .controller = {"WindowsMR", "WindowsMR", "holographic", "hpmotioncontroller", "g2_left"}, .grip = mixed, .source = s::by_table, .invented = true},
+	        {.name = "Lenovo Explorer", .headset = {"Lenovo Explorer", "WindowsMR", "holographic", "holographic_hmd", ""}, .controller = {"WindowsMR", "WindowsMR", "holographic", "holographic_controller", "wmr_left"}, .grip = mixed, .source = s::by_table},
+	        {.name = "Steam Frame", .headset = {"", "Valve", "", "frame_hmd", ""}, .controller = {"Frame left", "Valve", "", "frame_controller", "frame_left"}, .grip = other, .source = s::by_model, .invented = true},
+	        {.name = "PlayStation VR2", .headset = {"PlayStation VR2", "Sony", "playstation_vr2", "", ""}, .controller = {"PlayStation VR2 Sense left", "", "playstation_vr2", "playstation_vr2_sense", "sense_left"}, .grip = other, .source = s::general, .invented = true},
+	        {.name = "Bigscreen Beyond", .headset = {"Beyond", "Bigscreen", "lighthouse", "", ""}, .controller = knuckles, .grip = index, .source = s::by_table, .invented = true},
+	        {.name = "Pimax Crystal", .headset = {"Pimax Crystal", "Pimax", "aapvr", "", ""}, .controller = knuckles, .grip = index, .source = s::by_table, .invented = true},
+	        {.name = "Varjo Aero", .headset = {"Aero", "Varjo", "lighthouse", "", ""}, .controller = knuckles, .grip = index, .source = s::by_table, .invented = true},
+	        {.name = "Acme ZX-9000", .headset = {"ZX-9000", "Acme", "acme", "", ""}, .controller = {"Acme left", "Acme", "acme", "acme_controller", "acme_left"}, .grip = other, .source = s::general, .known = false, .invented = true},
+	        {.name = "Acme ZX-9000", .headset = {"ZX-9000", "Acme", "acme", "", ""}, .controller = {"", "", "", "", ""}, .grip = touch, .source = s::general, .sides = false, .known = false, .invented = true},
+	};
+
+	device_info last_headset, last_controller;
+	for (const auto & i: all)
+	{
+		{
+			std::lock_guard lock(host.mutex);
+			host.log.clear();
+			auto fill = [](device & d, const device_info & info, bool right) {
+				auto set = [&](int id, std::string text) {
+					if (const auto at = text.find("left"); right and at != std::string::npos)
+						text.replace(at, 4, "right");
+					d.set(id, text);
+				};
+				set(vr::Prop_ModelNumber_String, info.model);
+				set(vr::Prop_ManufacturerName_String, info.manufacturer);
+				set(vr::Prop_TrackingSystemName_String, info.system);
+				set(vr::Prop_ControllerType_String, info.type);
+				set(vr::Prop_RenderModelName_String, info.render_model);
+			};
+			fill(host.devices[0], i.headset, false);
+			host.devices.erase(2);
+			host.resources.clear();
+			for (int side: {0, 1})
+			{
+				auto & controller = host.devices[side ? 3 : 1];
+				fill(controller, i.controller, side);
+				controller.set(vr::Prop_ControllerRoleHint_Int32, int32_t(not i.sides ? vr::TrackedControllerRole_Invalid : side ? vr::TrackedControllerRole_RightHand :
+				                                                                                                                vr::TrackedControllerRole_LeftHand));
+				auto grip = i.grip;
+				if (side)
+				{
+					grip.position[0] *= -1;
+					grip.rotation[1] *= -1;
+					grip.rotation[2] *= -1;
+				}
+				controller.current = controller_for(hand(side ? 1 : -1), grip);
+				if (i.source != s::by_model)
+					continue;
+				const auto model = controller.string(vr::Prop_RenderModelName_String);
+				const auto end = model.find('}');
+				const auto base = model.substr(model.find_last_of("/}") + 1);
+				host.resources[(end == std::string::npos ? "" : model.substr(0, end + 1) + "/") + "rendermodels/" + base + "/" + base + ".json"] =
+				        nlohmann::json{{"components", {{"openxr_grip", {{"component_local", {{"origin", grip.position}, {"rotate_xyz", grip.rotation}}}}}}}}.dump();
+			}
+		}
+		const std::string source = i.source == s::by_model ? "la del modelo del mando" : i.source == s::by_table ? "la de la tabla de mandos conocidos" :
+		                                                                                                           "la general";
+		const bool new_headset = i.headset != last_headset, new_controller = i.controller != last_controller;
+		last_headset = i.headset;
+		last_controller = i.controller;
+		wait(2500ms, [&] { return state()["headset"] == i.name and (not new_headset or logged("Visor: ")) and (not new_controller or (logged("Mano izquierda") and logged("Mano derecha"))); });
+		wait(350ms);
+		const auto now = state();
+		CHECK(now["headset"] == i.name and now["headset_unsure"] == i.unsure);
+		CHECK(logged("Visor: " + std::string(i.name) + ";") == new_headset and logged("pose de agarre: " + source) == new_controller);
+		CHECK(logged("Este visor funciona como los demás") == (new_headset and not i.known));
+		CHECK(logged("Para añadir este mando") == (new_controller and i.source == s::general));
+		float worst = 0;
+		for (const auto & [serial, _]: joints)
+		{
+			CHECK(tracked(serial));
+			worst = std::max(worst, (position(serial) - right_place[serial]).norm());
+		}
+		CHECK(worst < (i.source == s::general ? 0.06f : 0.01f));
+		std::printf("%-20s %-36s el cuerpo se aparta %4.1f mm%s\n", i.name, source.c_str(), worst * 1000, i.invented ? "  (nombres supuestos)" : "");
+	}
 
 	for (auto & [_, i]: host.trackers)
 		i.driver->Deactivate();
@@ -483,6 +867,10 @@ int main(int argc, char ** argv)
 #else
 	setenv("SHAUNA_FBT_SIMULATION_DIR", directory.c_str(), 1);
 	setenv("VR_OVERRIDE", SHAUNA_FBT_SIMULATION_FAKE_RUNTIME, 1);
+	fs::create_directories(directory / "bin");
+	std::ofstream(directory / "bin" / "pw-play") << "#!/bin/sh\necho \"$1\" >> '" << (directory / "played.txt").string() << "'\n";
+	fs::permissions(directory / "bin" / "pw-play", fs::perms::owner_all);
+	setenv("PATH", (directory / "bin").c_str(), 1);
 	void * library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
 	if (not library)
 		std::puts(dlerror());
@@ -497,7 +885,10 @@ int main(int argc, char ** argv)
 	provider = static_cast<vr::IServerTrackedDeviceProvider *>(factory(vr::IServerTrackedDeviceProvider_Version, &code));
 	CHECK(provider);
 
-	write_settings("");
+	const std::string_view only = argc > 2 ? argv[2] : "";
+	write_settings(only == "space_drag" ? R"(, "legs_by_hand": false)" : "");
+	if (only == "legs")
+		std::ofstream(directory / "press.txt") << "\n\n";
 	CHECK(provider->Init(&host) == vr::VRInitError_None);
 	wait(100ms);
 	CHECK(host.trackers.empty());
@@ -546,8 +937,14 @@ int main(int argc, char ** argv)
 	}
 	if (argc > 2 and std::string_view(argv[2]) == "space_drag")
 		return test_space_drag();
+	if (only == "legs")
+		return test_legs();
 	if (argc > 2 and std::string_view(argv[2]) == "menu")
 		return test_menu();
+	if (argc > 2 and std::string_view(argv[2]) == "calibration")
+		return test_calibration(head);
+	if (argc > 2 and std::string_view(argv[2]) == "headsets")
+		return test_headsets(hand);
 	wait(3s, [] { return tracked("shauna_fbt_simulation_waist"); });
 	wait(2500ms);
 
@@ -696,7 +1093,7 @@ int main(int argc, char ** argv)
 	for (auto & [_, i]: host.trackers)
 		i.driver->Deactivate();
 	provider->Cleanup();
-	CHECK(logged("Visor: Visor de prueba (prueba)"));
+	CHECK(logged("Visor: Visor de prueba; SteamVR lo llama «Visor de prueba» (prueba)"));
 	CHECK(logged("El suelo de SteamVR está a -1.25 m"));
 	CHECK(logged("Mano izquierda: Mando izquierdo (oculus_touch); pose de agarre: la del modelo del mando"));
 	CHECK(logged("Mano derecha: Mando derecho (knuckles); pose de agarre: la de la tabla de mandos conocidos"));

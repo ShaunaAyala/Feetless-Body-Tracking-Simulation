@@ -91,6 +91,8 @@ int main()
 		CHECK(not triggers.value(now + 1300ms));
 	}
 
+	out.close();
+	log = {};
 	std::filesystem::remove(path);
 	printf(failures ? "%d fallos\n" : "todo correcto\n", failures);
 	return failures != 0;

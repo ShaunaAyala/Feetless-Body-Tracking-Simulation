@@ -16,14 +16,16 @@
 </p>
 
 > [!IMPORTANT]
-> Es una versión temprana. Pasa sus propias pruebas en Linux, incluida una que carga el driver con un sustituto de SteamVR. Todavía no se ha usado con un visor real, y la versión de Windows no se ha probado.
+> Es una versión temprana. Pasa sus propias pruebas, incluida una que carga el driver con un sustituto de SteamVR. La primera versión se usó una vez con un visor real, en Windows, y falló al calibrar. Está corregido, pero esta versión todavía no se ha usado con un visor real.
 
 ## Qué hace
 
 - **Reconoce tu postura.** De pie, en cuclillas, en una silla, en el suelo, boca arriba, boca abajo, de lado y a cuatro patas.
 - **Da pasos.** Los pies se quedan apoyados y dan un paso cuando caminas o giras.
-- **Te deja elegir cómo te sientas y te acuestas.** Trae 37 poses y puedes hacer las tuyas.
+- **Te deja elegir cómo te sientas y te acuestas.** Trae 42 poses y puedes hacer las tuyas.
 - **Encuentra el suelo.** Al ponerte en T unos segundos se corrige su altura.
+- **Tiene un [menú](#menú)** dentro de SteamVR y en una ventana.
+- **Mueve las piernas con las manos,** con [los botones que elijas](#botones-de-los-mandos).
 - **Mueve el mundo con la mano,** si activas el [space drag](#space-drag).
 - **Habla español e inglés.**
 
@@ -31,25 +33,51 @@ No puede ver tus piernas: lo que ves en el juego no siempre coincidirá con tu c
 
 ## Instalar
 
-Todavía no hay descarga. Mientras tanto, [compílalo](#compilar) primero.
+**Windows.** Abre `FBT-Simulation-Setup.exe` y pulsa **Instalar**. No pide permisos de administrador. Puede que Windows diga que no conoce el programa, porque no está firmado: **Más información → Ejecutar de todas formas**.
 
-1. Cierra SteamVR.
-2. Copia la carpeta `shauna_fbt_simulation` dentro de la carpeta `drivers` de SteamVR:
+Todavía no hay ninguna versión publicada. Mientras tanto, el instalador está en la última ejecución de [Actions](https://github.com/ShaunaAyala/Feetless-Body-Tracking-Simulation/actions), en **Artifacts**. Hay que entrar en GitHub con una cuenta.
 
-   | | |
-   |---|---|
-   | Windows | `C:\Program Files (x86)\Steam\steamapps\common\SteamVR\drivers` |
-   | Linux | `~/.local/share/Steam/steamapps/common/SteamVR/drivers` |
+**Linux.** [Compílalo](#compilar), cierra SteamVR y copia la carpeta `shauna_fbt_simulation` dentro de `~/.local/share/Steam/steamapps/common/SteamVR/drivers`.
 
-3. Abre SteamVR. Aparecen ocho trackers. Si no salen, activa `shauna_fbt_simulation` en **Ajustes → Inicio/Apagado → Administrar complementos**.
-4. Escribe tu estatura en `settings.json` y guarda. Se aplica en un segundo, con SteamVR abierto.
-5. Ponte de pie con los brazos en cruz durante 2,5 segundos. Después calibra en tu juego como con cualquier otro tracker.
+Después:
+
+1. Abre SteamVR. Aparecen ocho trackers, y se cierran con él. Si no salen, activa `shauna_fbt_simulation` en **Ajustes → Inicio/Apagado → Administrar complementos**.
+2. Abre el [menú](#menú) y pon tu estatura.
+3. Ponte de pie con los brazos en cruz durante 2,5 segundos, hasta oír dos clics.
+4. Si juegas a VRChat, [prepáralo una vez](#vrchat). En otros juegos, calibra como con cualquier otro tracker.
 
 No lo uses a la vez que otro programa que simule trackers, o los tendrás todos repetidos.
 
+## VRChat
+
+Con VRChat cerrado, pulsa **Preparar VRChat** en el [menú](#menú). Después basta con darle a **Calibrate FBT** dentro del juego: el cuerpo se pone recto, los gatillos se aprietan solos y suenan dos clics.
+
+El botón activa OSC, One Handed Calibration, Logging e IK Debug Logging, y no cambia nada más. Si VRChat está abierto, espera a que lo cierres. Solo aparece si falta alguna. En Linux hay que activarlas a mano, en los ajustes de VRChat.
+
+Los gatillos se envían por OSC al puerto 9000 de este mismo PC, y solo mientras VRChat calibra. Si no responde, aprieta tú los dos.
+
+## Menú
+
+<p align="center">
+  <img src="media/menu-es.png" alt="El menú: a la izquierda el cuerpo con sus trackers, y a la derecha un interruptor para cada uno" width="720">
+</p>
+
+- **En SteamVR:** abre el panel y elige la zapatilla en la barra de abajo.
+- **En el escritorio:** abre **FBT Simulation** desde el menú Inicio. En Linux es `bin/linux64/shauna_fbt_simulation_menu`, en la carpeta del driver.
+
+El botón de encendido, arriba, apaga o enciende todos los trackers a la vez.
+
+Debajo del cuerpo está el visor detectado, y si falta algún mando. Con cable, Virtual Desktop o ALVR, SteamVR no siempre sabe qué Quest es: puedes decirle cuál en **Más**.
+
+Los cambios se aplican al momento. Con SteamVR cerrado, se guardan para la próxima vez.
+
+Al abrir la ventana se pregunta a GitHub si hay una versión más nueva, y no se envía nada más. Si la hay, te pregunta antes de actualizar. Se puede apagar en **Más**.
+
+Para desinstalarlo en Windows, usa la lista de aplicaciones instaladas. Tus ajustes y tus poses se quedan.
+
 ## Ajustes
 
-`settings.json` se crea la primera vez, con cada opción explicada dentro.
+Todo lo del menú, y algo más, está en `settings.json`. Se crea la primera vez, con cada opción explicada dentro.
 
 | | Ajustes y poses | Registro |
 |---|---|---|
@@ -65,10 +93,18 @@ Los que es más probable que cambies:
 | `poses` | La pose de cada postura |
 | `trackers` | Qué trackers ve SteamVR |
 | `hip_motion` | Cuánto se mueve la cadera con la cabeza |
+| `body_smoothing` | Suavizado al sentarse, acostarse y girar. Más alto llega más tarde |
+| `leg_smoothing` | Suavizado de las piernas al moverlas con las manos |
+| `vrchat_calibration` | Apretar los gatillos por ti al calibrar VRChat |
+| `calibration_sound` | Dos clics al terminar de calibrar |
+| `legs_by_hand` | Mover las piernas con las manos |
 | `space_drag` | Mover el mundo con la mano. Apagado por defecto |
+| `buttons` | Los botones de los mandos para las dos cosas |
 | `prediction_ms` | Cuánto se adelanta el cuerpo, para no llegar tarde |
 
 Si hay algo mal escrito, se siguen usando los ajustes anteriores y `log.txt` dice qué falla.
+
+Si algo no funciona, **Más → Guardar diagnóstico** guarda un archivo con los ajustes y los registros, para enviarlo a quien te ayude. En Windows se queda en el escritorio, y en Linux al lado de `log.txt`. No se envía solo ni lleva el nombre de tu cuenta.
 
 ## Poses y animaciones
 
@@ -80,6 +116,7 @@ El [creador de poses](https://shaunaayala.github.io/Feetless-Body-Tracking-Simul
 
 Para usar una pose, elige una de estas formas:
 
+- Copia el mensaje y pulsa **Pegar una pose** en la ventana del menú.
 - Pega su código en `poses`, dentro de `settings.json`:
 
   ```jsonc
@@ -92,20 +129,32 @@ Para usar una pose, elige una de estas formas:
 
 A cuatro patas las rodillas se quedan en el suelo, así que solo la cadera y los pies siguen una pose propia.
 
+## Botones de los mandos
+
+<p align="center">
+  <img src="media/controllers-es.png" alt="La página de los mandos: un mando de Quest 3 con el gatillo y el stick marcados, y al lado la combinación escrita" width="720">
+</p>
+
+Para mover una pierna, **aprieta el gatillo y hunde el stick** de ese lado: el mando vibra y la pierna sigue tu mano. Haz lo mismo otra vez para soltarla.
+
+En **Mandos** se eligen otros botones, tocándolos en el dibujo o debajo. Se pueden combinar varios. Funciona con los mandos de Quest, Index, HP Reverb y Windows Mixed Reality; con otros, asígnalos antes en SteamVR, en **Ajustes → Mandos → Administrar asignaciones de mandos → FBT Simulation**.
+
+El juego también recibe esos botones. Si el gesto de una mano se queda bloqueado en VRChat, elige una combinación sin el stick.
+
 ## Space drag
 
-Está apagado hasta que escribas `"enabled": true` en `space_drag`, dentro de `settings.json`. Entonces:
+Está apagado hasta que lo actives en el menú, en **Mandos → Mover el mundo**. Entonces:
 
 - **Hunde el stick derecho, mantenlo y tira** para mover el mundo, también hacia arriba y hacia abajo.
 - **Hunde el stick izquierdo** para dejarlo todo en su sitio.
 
-El juego también nota esos botones. Puedes elegir otros en SteamVR, en **Ajustes → Mandos → Administrar asignaciones de mandos → FBT Space Drag**. Los mandos sin sticks no tienen botones para esto hasta que los elijas ahí.
+Los botones se cambian en la misma página.
 
 No se guarda nada en SteamVR: al apagarlo o cerrar SteamVR, la sala queda como estaba. Las paredes de tu zona de juego siguen donde están las de verdad.
 
 ## Para otros programas
 
-Con SteamVR abierto, un programa de este mismo PC puede ver qué hace el cuerpo y cambiar los ajustes. Así funciona un menú. El driver escribe `connection.json` al lado de `log.txt`:
+Con SteamVR abierto, un programa de este mismo PC puede ver qué hace el cuerpo y cambiar los ajustes. Así funciona el menú. El driver escribe `connection.json` al lado de `log.txt`:
 
 ```json
 {"key": "…", "url": "http://127.0.0.1:41234/v1/"}
@@ -115,7 +164,7 @@ Añade `Authorization: Bearer <key>` a cada petición. El puerto y la clave camb
 
 | Petición | Qué hace |
 |---|---|
-| `GET state` | Postura, estatura, suelo, visor y mandos. `calibrations` sube cada vez que calibra |
+| `GET state` | Postura, estatura, suelo, visor, mandos y qué piernas siguen una mano. `calibrations` sube cada vez que calibra |
 | `GET settings` | Los ajustes, con los nombres de `settings.json` |
 | `PATCH settings` | Cambia solo lo que envíes, como `{"height_cm": 165}`. Se guarda en `settings.json` |
 | `GET poses` | Los nombres de las poses de cada postura y la elegida |
@@ -126,7 +175,7 @@ Si algo está mal, la respuesta lleva un `error` que lo explica. Para apagar tod
 
 ## Compilar
 
-Hace falta CMake 3.25 y un compilador con C++23. Todo lo demás está en `third_party`.
+Hace falta CMake 3.25 y un compilador con C++23, y en Linux también las cabeceras de X11 (`libx11-dev`). Todo lo demás está en `third_party`.
 
 ```sh
 cmake -B build
@@ -134,7 +183,7 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-La carpeta que hay que copiar es `build/shauna_fbt_simulation`. Está probado con GCC 16 en Linux.
+La carpeta del driver es `build/shauna_fbt_simulation`, y en Windows el instalador está en `build/setup`. Está probado con GCC 16 en Linux.
 
 En Linux, compílalo en el mismo ordenador donde lo vas a usar, o en uno con un sistema más antiguo: el driver necesita una versión de glibc igual o más nueva que la que había al compilarlo.
 
@@ -142,9 +191,11 @@ La web está en `docs` y no hay que compilarla. Para verla, usa `python3 -m http
 
 ## Conviene saber
 
-- Solo el space drag lee botones y hace vibrar tus mandos. Mientras está apagado, su programa ni siquiera se abre.
-- La posición de las manos depende del mando. Si las tuyas no coinciden, hay un ajuste para el agarre, `advanced.grip`.
-- Si una pose cruza las piernas de un lado a otro sentado en el suelo, los pies pueden dar un salto de unos 2 cm.
+- Un programa aparte lee los botones y hace vibrar los mandos. Si apagas las piernas con las manos y el space drag, ni siquiera se abre.
+- Funciona con cualquier visor y mandos que usen SteamVR, y se adapta al cambiarlos. Si los tuyos no se conocen, las manos pueden quedar a un par de centímetros, y `log.txt` lleva una línea con lo que hace falta para añadirlos.
+- Si las manos no coinciden con las tuyas, hay un ajuste para el agarre, `advanced.grip`.
+- Con WiVRn no funciona, porque no usa SteamVR.
+- Si una pose cruza las piernas de un lado a otro sentado en el suelo, los pies pueden dar un salto de unos 4 cm.
 - La carpeta del driver es `shauna_fbt_simulation` y no `shauna.fbt.simulation`, el nombre que se usa en todo lo demás: SteamVR no dice si admite puntos ahí.
 - Puede que SteamVR te pida dar a mano su papel al tracker del pecho, en **Ajustes → Mandos → Administrar trackers**.
 

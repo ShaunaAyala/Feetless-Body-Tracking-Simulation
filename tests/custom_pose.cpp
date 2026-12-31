@@ -5,6 +5,7 @@
 #include "shauna/fbt/simulation/core/body_simulation.h"
 #include "shauna/fbt/simulation/core/text.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <fstream>
@@ -62,10 +63,17 @@ custom_pose made(body_posture posture, std::vector<int> indices, float seconds, 
 	{
 		poses.select(posture, i);
 		auto pose = poses.get(posture);
+		for (auto & foot: pose.feet)
+			foot.knee = foot.knee.value_or(foot.position * 0.5f + Eigen::Vector3f(0, 0.2, 0));
 		if (indices.size() > 1)
 			pose.idle = body_pose::motion::none;
 		pose.title = res.title;
 		res.frames.push_back({indices.size() > 1 ? seconds : 0, pose});
+	}
+	if (posture == body_posture::floor and std::ranges::any_of(res.frames, [](const auto & i) { return i.pose.hip_height > 0; }))
+	{
+		for (auto & i: res.frames)
+			i.pose.hip_height = i.pose.hip_height > 0 ? i.pose.hip_height : 0.066f;
 	}
 	return res;
 }
@@ -102,6 +110,19 @@ std::string json(const custom_pose & pose)
 
 void test_formats()
 {
+	auto height = [](body_posture posture, std::vector<float> heights) {
+		auto pose = made(posture, heights.size() > 1 ? std::vector<int>{0, 1} : std::vector<int>{0}, 1, "Alturas");
+		for (size_t i = 0; i < heights.size(); ++i)
+			pose.frames[i].pose.hip_height = heights[i];
+		const auto res = custom_pose::from_code(pose.code());
+		return std::pair{res.frames.front().pose.hip_height, res.frames.back().pose.hip_height};
+	};
+	auto near = [](std::pair<float, float> a, float first, float second) { return std::abs(a.first - first) < 1e-3f and std::abs(a.second - second) < 1e-3f; };
+	CHECK(near(height(body_posture::floor, {0.15f}), 0.15f, 0.15f) and near(height(body_posture::floor, {0}), 0, 0));
+	CHECK(near(height(body_posture::floor, {0.9f}), 0.25f, 0.25f) and near(height(body_posture::floor, {0.01f}), 0.05f, 0.05f));
+	CHECK(near(height(body_posture::floor, {0, 0.15f}), 0.066f, 0.15f) and near(height(body_posture::floor, {0, 0}), 0, 0));
+	CHECK(near(height(body_posture::chair, {0.15f}), 0, 0) and near(height(body_posture::all_fours, {0}), 0.13f, 0.13f));
+
 	for (auto posture: {body_posture::chair, body_posture::floor, body_posture::lying_back, body_posture::lying_front, body_posture::lying_side, body_posture::all_fours})
 	{
 		for (const auto & pose: {made(posture, {0}, 0, "Una pose ñ 🦶", "Alguien"), made(posture, {0, 1, 2, 3}, 0.75, "Animada")})
@@ -264,6 +285,16 @@ void test_body()
 	CHECK(messages.empty());
 	fs::remove_all(directory);
 }
+int index_of(body_posture posture, std::string_view title)
+{
+	body_poses poses;
+	poses.load({}, {});
+	const auto titles = poses.titles(posture);
+	const auto it = std::ranges::find(titles, title);
+	CHECK(it != titles.end());
+	return it == titles.end() ? 0 : int(it - titles.begin());
+}
+
 void hold_knees(custom_pose & pose, const custom_pose & from)
 {
 	for (auto & frame: pose.frames)
@@ -328,10 +359,11 @@ void test_postures()
 			CHECK(wrong < 0.05f);
 			std::printf("%-12s entre los pies, %.1f cm de diferencia con la pose\n", std::string(magic_enum::enum_name(posture)).c_str(), wrong * 100);
 		}
+		const std::array chosen{0, index_of(posture, posture == body_posture::floor or posture == body_posture::lying_back or posture == body_posture::chair ? "SP - Cute" : posture == body_posture::lying_front ? "SP - Dreamy" : posture == body_posture::lying_side ? "SP - Siren" : "SP - Puppy")};
 		std::array<std::array<Eigen::Vector3f, 2>, 2> still;
 		for (int i = 0; i < 2; ++i)
 		{
-			auto pose = made(posture, {i}, 0, "Quieta");
+			auto pose = made(posture, {chosen[i]}, 0, "Quieta");
 			pose.frames[0].pose.idle = body_pose::motion::none;
 			if (posture == body_posture::all_fours)
 				hold_knees(pose, made(posture, {0}, 0, ""));
@@ -339,7 +371,7 @@ void test_postures()
 		}
 
 		float worst = 0, fastest = 0, jump = 0;
-		auto animated = made(posture, {0, 1}, 1.2, "Animada");
+		auto animated = made(posture, {chosen[0], chosen[1]}, 1.2, "Animada");
 		if (posture == body_posture::all_fours)
 			hold_knees(animated, made(posture, {0}, 0, ""));
 		std::array<std::array<float, 2>, 2> closest{std::array{9.f, 9.f}, {9.f, 9.f}};

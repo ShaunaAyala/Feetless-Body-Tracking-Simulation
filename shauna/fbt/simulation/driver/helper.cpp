@@ -79,11 +79,11 @@ bool helper::start()
 	sigemptyset(&none);
 	posix_spawnattr_setsigmask(&attributes, &none);
 	posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK);
-	std::string name = path.string();
+	std::string file = path.string();
 	std::string own_id = std::to_string(getpid());
-	char * arguments[] = {name.data(), own_id.data(), nullptr};
+	char * arguments[] = {file.data(), own_id.data(), nullptr};
 	pid_t pid = 0;
-	const bool done = posix_spawn(&pid, name.c_str(), &files, &attributes, arguments, environ) == 0;
+	const bool done = posix_spawn(&pid, file.c_str(), &files, &attributes, arguments, environ) == 0;
 	posix_spawnattr_destroy(&attributes);
 	posix_spawn_file_actions_destroy(&files);
 	if (done)
@@ -107,7 +107,7 @@ void helper::keep(bool wanted)
 	}
 	if (was_running and not obeyed)
 	{
-		log_warning("driver.drag_closed");
+		log_warning("driver.program_closed", name);
 		next_start = now + delay;
 		delay = std::min(delay * 2, std::chrono::seconds(5min));
 	}
@@ -117,7 +117,7 @@ void helper::keep(bool wanted)
 	if (not std::filesystem::exists(path, ec) or not start())
 	{
 		missing = true;
-		log_warning("driver.drag_missing");
+		log_warning("driver.program_missing", name);
 	}
 }
 }

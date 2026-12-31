@@ -17,7 +17,7 @@ enum class tracker_state
 	tracked,
 };
 
-class tracker : public vr::ITrackedDeviceServerDriver
+class tracker final : public vr::ITrackedDeviceServerDriver
 {
 public:
 	struct description

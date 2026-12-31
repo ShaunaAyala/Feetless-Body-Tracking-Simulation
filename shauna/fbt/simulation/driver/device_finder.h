@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shauna/fbt/simulation/core/device_names.h"
 #include "shauna/fbt/simulation/driver/devices.h"
 
 #include <array>
@@ -16,19 +17,17 @@ namespace shauna::fbt::simulation
 struct controller
 {
 	uint32_t index;
-	std::string type;
-	std::string model;
-	std::optional<grip_offset> grip;
-	const char * grip_source = "driver.grip_unknown";
+	device_info info;
+	grip_offset grip;
+	bool known = false;
+	const char * grip_source = "driver.grip_general";
 
 	bool operator==(const controller &) const = default;
 };
 
 struct devices
 {
-	bool headset = false;
-	std::string headset_model;
-	std::string headset_system;
+	std::optional<device_info> headset;
 	std::optional<float> height_from_floor;
 	std::array<std::vector<controller>, 2> hands;
 

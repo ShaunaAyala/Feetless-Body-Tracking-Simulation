@@ -28,7 +28,9 @@ public:
 		bool calibrating = false;
 		int calibrations = 0;
 		std::string headset;
+		bool headset_unsure = false;
 		std::array<std::string, 2> controllers;
+		uint8_t legs = 0;
 	};
 	struct pose_list
 	{

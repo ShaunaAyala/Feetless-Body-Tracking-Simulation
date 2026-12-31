@@ -70,6 +70,7 @@ public:
 
 			if (is_grip(i.device))
 			{
+				hand.known = true;
 				hand.from_head = {
 				        transform{start.position - *hand.start_head, start.orientation},
 				        transform{current.position - *head, current.orientation},
@@ -105,7 +106,7 @@ public:
 
 	bool is_active(int side) const
 	{
-		return hands[side].active;
+		return hands[side].active and hands[side].known;
 	}
 
 	std::optional<transform> freeze_transform(int side) const
@@ -129,6 +130,7 @@ private:
 	struct hand
 	{
 		bool active = false;
+		bool known = false;
 		std::optional<glm::vec3> start_head;
 		std::map<device_id, transform> start;
 		std::array<transform, 2> from_head;

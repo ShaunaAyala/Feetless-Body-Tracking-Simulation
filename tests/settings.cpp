@@ -1,6 +1,7 @@
 #include "check.h"
 #include "shauna/fbt/simulation/core/log.h"
 #include "shauna/fbt/simulation/core/platform.h"
+#include "shauna/fbt/simulation/core/report.h"
 #include "shauna/fbt/simulation/core/settings.h"
 #include "shauna/fbt/simulation/core/text.h"
 
@@ -110,7 +111,7 @@ void test_values()
 	set_language("es");
 	const auto s = settings::parse(R"({
 		// Like the example
-		"height_cm": 165, "posture": "lying_side", "poses": { "chair": "Lotus" }, "hip_motion": 80, "twerk": true, "leg_stretch": 20,
+		"height_cm": 165, "posture": "lying_side", "poses": { "chair": "Lotus" }, "hip_motion": 80, "body_smoothing": 30, "leg_smoothing": 70, "twerk": true, "leg_stretch": 20,
 		"push_body": false, "detect_all_fours": false, "detect_lying_front": false, "tpose_calibration": false, "floor_cm": -12.5,
 		"trackers": { "chest": false, "elbows": false }, "record_movements": true, "enabled": false, "space_drag": { "enabled": true, "speed": 9000, "vertical": false }, "language": "en",
 		"advanced": { "rate_hz": 120, "prediction_ms": 35, "feet_reach": 200,
@@ -120,6 +121,7 @@ void test_values()
 	CHECK(s.posture == body_posture::lying_side);
 	CHECK(s.poses.at(body_posture::chair) == "Lotus");
 	CHECK(std::abs(s.hip_motion - 0.8f) < 1e-5 and std::abs(s.leg_stretch - 0.2f) < 1e-5 and std::abs(s.feet_reach - 2) < 1e-5);
+	CHECK(std::abs(s.body_smoothing - 0.3f) < 1e-5 and std::abs(s.leg_smoothing - 0.7f) < 1e-5);
 	CHECK(s.twerk and s.record and not s.push_body and not s.detect_all_fours and not s.detect_lying_front and not s.tpose_calibration and not s.enabled);
 	CHECK(s.floor and std::abs(*s.floor + 0.125f) < 1e-5);
 	CHECK(s.trackers == (settings::hip | settings::knees | settings::feet));
@@ -133,6 +135,8 @@ void test_values()
 
 	CHECK(settings::parse("{}") == settings{});
 	CHECK(settings::parse(R"({"hip_motion": 9999})").hip_motion == 3);
+	CHECK(settings{}.body_smoothing == 0 and settings{}.leg_smoothing == 0.5f);
+	CHECK(settings::parse(R"({"body_smoothing": 9999})").body_smoothing == 1 and settings::parse(R"({"leg_smoothing": -5})").leg_smoothing == 0);
 	CHECK(std::abs(settings::parse(R"({"height_cm": 20})").user_height - 1.2f) < 1e-5);
 	CHECK(settings::parse(R"({"advanced": {"rate_hz": 0}})").rate == 30);
 
@@ -144,6 +148,58 @@ void test_values()
 	CHECK(not error("[]").empty());
 	CHECK(not error("{").empty());
 	CHECK(not error("").empty());
+}
+
+void test_buttons()
+{
+	using enum buttons;
+	auto parse = [](const char * text) { return combination::parse(text); };
+	CHECK((parse("trigger + stick") == combination{.held = trigger | stick, .hand = {}}));
+	CHECK((parse(" Right:GRIP+x + y") == combination{.held = grip | button_a | button_b, .hand = 1}));
+	for (const char * wrong: {"", "+", "stick +", "stick + stick", "wheel", "right:", "up: stick", ": stick"})
+		CHECK(not parse(wrong));
+	for (int i = 1; i < 32; ++i)
+	{
+		for (std::optional<int> hand: {std::optional<int>(), std::optional(0), std::optional(1)})
+			CHECK((parse(combination{.held = uint8_t(i), .hand = hand}.to_text().c_str()) == combination{.held = uint8_t(i), .hand = hand}));
+	}
+	CHECK((not combination{}.in(31) and combination{.held = trigger | stick, .hand = {}}.in(trigger | stick | grip)));
+
+	const auto s = settings::parse(R"({"buttons": {"legs": "grip+b", "drag": "left: grip"}})");
+	CHECK(s.buttons.legs.held == (grip | button_b) and s.buttons.drag.hand == 0 and s.buttons.drag_back == settings{}.buttons.drag_back);
+	CHECK(error(R"({"buttons": {"legs": "right: grip"}})").find("legs") != std::string::npos);
+	CHECK(error(R"({"buttons": {"drag": "grip"}})").find("drag") != std::string::npos);
+	CHECK(settings{}.wants_buttons() and not settings::parse(R"({"legs_by_hand": false})").wants_buttons() and not settings::parse(R"({"enabled": false})").wants_buttons());
+
+	leg_buttons legs;
+	const std::array none{false, false}, both{true, true}, left{true, false};
+	CHECK(legs.update(both, both, true) == 0);
+	CHECK(legs.update(none, both, true) == 0);
+	CHECK(legs.update(left, both, true) == 1 and legs.active() == 1 and legs.used(0) and not legs.used(1));
+	CHECK(legs.update(left, both, true) == 0 and legs.update(none, both, true) == 0 and legs.active() == 1 and not legs.used(0));
+	CHECK(legs.update(both, both, true) == 3 and legs.active() == 2);
+	CHECK(legs.update(none, both, true) == 0);
+	CHECK(legs.update(both, left, true) == 1 and legs.active() == 3);
+	CHECK(legs.update(both, both, true) == 0);
+	CHECK(legs.update(none, both, false) == 3 and legs.active() == 0);
+}
+
+void test_report()
+{
+	const auto directory = fs::temp_directory_path() / ("fbt-informe-ñ-" + std::to_string(std::random_device{}()));
+	fs::create_directories(directory);
+	const auto home = platform::home_directory().u8string(), other = platform::home_directory().generic_u8string();
+	CHECK(home.size() > 1);
+	std::ofstream(directory / "settings.json") << R"({"height_cm": 171.5, "twerk": "yes"})";
+	std::ofstream(directory / "connection.json") << R"({"key": "secreto"})";
+	std::ofstream(directory / "log.txt", std::ios::binary) << std::string(200'000, 'x') << "\nen " << std::string(home.begin(), home.end()) << "/uno y " << std::string(other.begin(), other.end()) << "/dos\nfinal\n";
+	const auto report = make_report(directory, directory, {});
+	CHECK(report.find(std::string(home.begin(), home.end())) == std::string::npos and report.find(std::string(other.begin(), other.end())) == std::string::npos);
+	CHECK(report.find("en ~/uno y ~/dos\nfinal") != std::string::npos and report.find("secreto") == std::string::npos);
+	CHECK(report.find("twerk") != std::string::npos and report.size() < 80'000 and report.find(platform::system_name()) != std::string::npos);
+	std::printf("%s\n", platform::system_name().c_str());
+	std::error_code ec;
+	fs::remove_all(directory, ec);
 }
 
 void test_file()
@@ -202,6 +258,8 @@ int main(int, char ** argv)
 	test_languages(argv[1]);
 	test_example();
 	test_values();
+	test_buttons();
+	test_report();
 	test_file();
 	return finish();
 }

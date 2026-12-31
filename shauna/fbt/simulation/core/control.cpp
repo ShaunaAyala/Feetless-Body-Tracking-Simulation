@@ -58,36 +58,6 @@ double centimeters(float meters)
 	return std::round(meters * 1000.) / 10;
 }
 
-std::string unknown_key(const json & patch, const json & known, const std::string & where = {})
-{
-	for (const auto & [key, value]: patch.items())
-	{
-		const auto it = known.find(key);
-		if (it == known.end())
-			return where + key;
-		if (value.is_object() and it->is_object())
-		{
-			if (auto res = unknown_key(value, *it, where + key + "."); not res.empty())
-				return res;
-		}
-	}
-	return {};
-}
-
-std::string file_name(const std::string & title)
-{
-	std::string res;
-	for (unsigned char c: title)
-	{
-		if (std::isalnum(c) and c < 128)
-			res += char(std::tolower(c));
-		else if (not res.empty() and res.back() != '-')
-			res += '-';
-	}
-	while (not res.empty() and res.back() == '-')
-		res.pop_back();
-	return "pose-" + (res.empty() ? "1" : res.substr(0, 40));
-}
 }
 
 control::control(fs::path settings, fs::path poses, fs::path data) :
@@ -186,7 +156,9 @@ http_response control::state()
 	        {"calibrating", now.calibrating},
 	        {"calibrations", now.calibrations},
 	        {"headset", now.headset},
+	        {"headset_unsure", now.headset_unsure},
 	        {"controllers", {{"left", now.controllers[0]}, {"right", now.controllers[1]}}},
+	        {"legs_by_hand", {{"left", bool(now.legs & 1)}, {"right", bool(now.legs & 2)}}},
 	});
 }
 
@@ -201,59 +173,28 @@ http_response control::list_poses()
 
 http_response control::change_settings(const std::string & patch)
 {
-	const auto changes = json::parse(patch, nullptr, false);
-	if (not changes.is_object())
-		return error(400, text("settings.not_object"));
-	auto known = json::parse(settings{}.to_json());
-	for (auto posture: magic_enum::enum_values<body_posture>())
-		known["poses"][std::string(magic_enum::enum_name(posture))] = "";
-	if (const auto key = unknown_key(changes, known); not key.empty())
-		return error(400, format_text("connection.unknown", key));
-
-	settings current;
 	try
 	{
-		std::error_code ec;
-		if (fs::exists(settings_path, ec))
-			current = settings::parse(read_file(settings_path));
+		const auto next = simulation::change_settings(settings_path, patch);
+		changed = true;
+		return good(json::parse(next.to_json()));
 	}
-	catch (const std::exception & e)
+	catch (const settings_unfinished & e)
 	{
-		return error(409, format_text("settings.wrong", std::string(e.what())));
+		return error(409, e.what());
 	}
-	auto merged = json::parse(current.to_json());
-	merged.merge_patch(changes);
-	const auto next = settings::parse(merged.dump());
-	if (not(next == current) and not platform::replace_file(settings_path, next.to_text(), false))
-		return error(500, format_text("settings.unwritable", platform::to_show(settings_path)));
-	changed = true;
-	return good(json::parse(next.to_json()));
+	catch (const settings_unwritable & e)
+	{
+		return error(500, e.what());
+	}
 }
 
 http_response control::add_poses(const std::string & content)
 {
-	const auto found = custom_pose::read(content);
-	std::error_code ec;
-	fs::create_directories(poses_path, ec);
-	const auto first = content.find_first_not_of(" \t\r\n");
-	const std::string extension = first != std::string::npos and (content[first] == '{' or content[first] == '[') ? ".json" : ".txt";
-	const auto name = file_name(found.at(0).title);
-	for (int i = 1; i < 1000; ++i)
-	{
-		const auto path = poses_path / (name + (i > 1 ? "-" + std::to_string(i) : "") + extension);
-		if (fs::exists(path, ec))
-		{
-			if (read_file(path) != content)
-				continue;
-		}
-		else if (not platform::replace_file(path, content, false))
-			return error(500, format_text("settings.unwritable", platform::to_show(path)));
-		changed = true;
-		json added = json::array();
-		for (const auto & pose: found)
-			added.push_back({{"title", pose.title}, {"posture", magic_enum::enum_name(pose.posture)}, {"frames", pose.frames.size()}});
-		return good({{"added", added}});
-	}
-	return error(409, name);
+	json added = json::array();
+	for (const auto & pose: custom_pose::save(content, poses_path))
+		added.push_back({{"title", pose.title}, {"posture", magic_enum::enum_name(pose.posture)}, {"frames", pose.frames.size()}});
+	changed = true;
+	return good({{"added", added}});
 }
 }

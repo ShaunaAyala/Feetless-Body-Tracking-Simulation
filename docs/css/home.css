@@ -29,6 +29,11 @@
 .message .name img { width: 28px; height: 28px; border-radius: 7px; }
 .message small { font-size: 15px; color: #bdb6cc; }
 .message pre { margin: 4px 0 0; padding: 12px 14px; border-radius: 8px; background: #11131a; color: #cbbdf0; font: 13px/1.5 ui-monospace, 'Cascadia Code', 'Adwaita Mono', Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.6em; overflow: hidden; }
+.menu { background: var(--ground); }
+.menu .inner { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: clamp(32px, 5vw, 72px); align-items: center; }
+.menu .text { display: grid; gap: 20px; }
+.menu .lead { color: var(--ink); }
+.menu img { width: 100%; height: auto; border-radius: 14px; }
 .steps { padding: 0; list-style: none; counter-reset: step; display: grid; gap: 0; max-width: 820px; }
 .steps li { counter-increment: step; display: grid; grid-template-columns: 52px minmax(0, 1fr); padding: 20px 0; border-top: 1px solid var(--line); }
 .steps li::before { content: counter(step); font-weight: 750; font-size: 22px; color: var(--purple); font-variant-numeric: tabular-nums; }
@@ -47,7 +52,7 @@ footer #credits { flex-basis: 100%; }
 	.demo { width: auto; justify-self: stretch; padding: 0 14px 22px; grid-row: 4; }
 	.top { padding: 12px 14px; }
 	.top nav a.optional { display: none; }
-	.share .inner, .limits .three { grid-template-columns: minmax(0, 1fr); }
+	.menu .inner, .share .inner, .limits .three { grid-template-columns: minmax(0, 1fr); }
 	.poses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.folder { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 	.folder dd { margin-bottom: 12px; }

@@ -1,4 +1,5 @@
 import { add, aroundX, aroundY, aroundZ, axes, bone, carry, clamp, cross, dot, length, mixVector, multiply, quaternion, sub, transpose, turn, unit, without } from './math.js';
+import { LOW_SEAT } from './pose.js';
 
 export const DEGREES = Math.PI / 180;
 export const ANGLES = [[-85, 35], [-60, 60], [-45, 45]];
@@ -59,7 +60,8 @@ export const createLegs = (data, h) => {
 	const open = (posture, from, frame) => {
 		const { joints, frame: F } = body(posture, from);
 		const pose = { posture, frame: F, joints, hip: [...joints.hips.p], tilt: frame.hip / DEGREES, duration: frame.duration, feet: [] };
-		if (posture === 'all_fours' && frame.height) pose.hip[1] = frame.height * h;
+		if (posture === 'floor') pose.hip[1] = (frame.height || LOW_SEAT) * h;
+		else if (posture === 'all_fours' && frame.height) pose.hip[1] = frame.height * h;
 		frame.feet.forEach((foot, side) => {
 			const world = v => add(pose.hip, turn(F, v), unitLength);
 			pose.feet[side] = { p: world(foot.position), pole: sub(world(foot.knee), root(pose, side)), angles: [0, 0, 0] };
@@ -70,7 +72,7 @@ export const createLegs = (data, h) => {
 	const close = pose => ({
 		duration: pose.duration,
 		hip: pose.tilt * DEGREES,
-		height: pose.posture === 'all_fours' ? pose.hip[1] / h : 0,
+		height: pose.posture === 'all_fours' || pose.posture === 'floor' ? pose.hip[1] / h : 0,
 		feet: [0, 1].map(side => {
 			const k = leg(pose, side);
 			return {
@@ -140,7 +142,7 @@ export const createLegs = (data, h) => {
 		return [[shins[0], shins[1], 0.04], [thighs[0], shins[1], 0.052], [thighs[1], shins[0], 0.052], [thighs[0], thighs[1], 0.062]].some(([a, b, r]) => a.some(x => b.some(y => length(sub(x, y)) < r * h)));
 	};
 	const lift = (pose, height) => {
-		pose.hip[1] = clamp(height, 0.13, 0.34) * h;
+		pose.hip[1] = (pose.posture === 'floor' ? clamp(height, 0.05, 0.25) : clamp(height, 0.13, 0.34)) * h;
 	};
 	return { leg, open, close, joints, twin, moveFoot, rest, bendKnee, crossing, lift, body, h };
 };

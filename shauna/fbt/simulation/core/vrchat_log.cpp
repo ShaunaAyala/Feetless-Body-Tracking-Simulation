@@ -68,6 +68,7 @@ void log_follower::read(const std::function<void(std::string_view)> & line)
 	while (true)
 	{
 		file.clear();
+		file.seekg(0, std::ios::cur);
 		file.read(buffer.data(), buffer.size());
 		const auto size = file.gcount();
 		if (size <= 0)

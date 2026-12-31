@@ -3,10 +3,12 @@
 #include "shauna/fbt/simulation/core/names.h"
 
 #include <cstdlib>
+#include <fstream>
 
 #ifdef _WIN32
 #include <windows.h>
 
+#include <shellapi.h>
 #include <shlobj.h>
 #include <timeapi.h>
 #else
@@ -89,6 +91,58 @@ fs::path data_directory()
 #endif
 }
 
+fs::path home_directory()
+{
+#ifdef _WIN32
+	return environment(L"USERPROFILE");
+#else
+	return environment("HOME");
+#endif
+}
+
+fs::path desktop_directory()
+{
+#ifdef _WIN32
+	if (chosen_directory().empty())
+	{
+		if (const auto path = known_folder(FOLDERID_Desktop); not path.empty())
+			return path;
+	}
+#endif
+	return data_directory();
+}
+
+void show_in_folder([[maybe_unused]] const fs::path & path)
+{
+#ifdef _WIN32
+	ShellExecuteW(nullptr, nullptr, L"explorer.exe", (L"/select,\"" + path.wstring() + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+#endif
+}
+
+std::string system_name()
+{
+#ifdef _WIN32
+	using function = LONG(WINAPI *)(OSVERSIONINFOW *);
+	OSVERSIONINFOW info{};
+	info.dwOSVersionInfoSize = sizeof(info);
+	if (const auto library = GetModuleHandleW(L"ntdll.dll"))
+	{
+		if (const auto get = reinterpret_cast<function>(reinterpret_cast<void *>(GetProcAddress(library, "RtlGetVersion"))))
+			get(&info);
+	}
+	return "Windows " + std::to_string(info.dwMajorVersion) + "." + std::to_string(info.dwMinorVersion) + "." + std::to_string(info.dwBuildNumber);
+#else
+	std::ifstream file("/etc/os-release");
+	for (std::string line; std::getline(file, line);)
+	{
+		constexpr std::string_view key = "PRETTY_NAME=\"";
+		if (line.starts_with(key))
+			return line.substr(key.size(), line.rfind('"') - key.size());
+	}
+	return "Linux";
+#endif
+}
+
 fs::path own_directory()
 {
 	std::error_code ec;
@@ -155,6 +209,8 @@ std::vector<fs::path> steam_directories()
 std::vector<fs::path> vrchat_log_directories()
 {
 	std::vector<fs::path> res;
+	if (auto path = chosen_directory(); not path.empty())
+		return {path / "VRChat"};
 #ifdef _WIN32
 	if (const auto base = known_folder(FOLDERID_LocalAppDataLow); not base.empty())
 		res.push_back(base / "VRChat" / "VRChat");
@@ -171,7 +227,10 @@ std::string system_language()
 	wchar_t name[LOCALE_NAME_MAX_LENGTH];
 	if (GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH) <= 0)
 		return {};
-	return to_utf8(name);
+	std::string res;
+	for (const wchar_t * i = name; *i; ++i)
+		res += static_cast<char>(*i);
+	return res;
 #else
 	for (const char * name: {"LC_ALL", "LC_MESSAGES", "LANG"})
 	{

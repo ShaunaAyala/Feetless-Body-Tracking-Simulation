@@ -31,6 +31,8 @@ constexpr float foot_gap = 0.062;
 constexpr float leg_length = shauna::fbt::simulation::body_pose::leg_length;
 
 constexpr float lying_height = 0.055;
+constexpr float floor_height = 0.088;
+constexpr float lowest_floor_seat = 0.066;
 
 constexpr float deg = std::numbers::pi_v<float> / 180;
 constexpr int64_t ms = 1'000'000;
@@ -190,14 +192,54 @@ float thigh_twist(const quat & pelvis, const vec3 & thigh, const vec3 & shin, in
 	return side == 0 ? -angle : angle;
 }
 
+vec3 natural_bend(const quat & pelvis, const vec3 & axis)
+{
+	return pelvis * (quat::FromTwoVectors(vec3(0, -1, 0), pelvis.conjugate() * axis) * vec3(0, 0, -1));
+}
+
+std::array<float, 2> thigh_angles(const quat & pelvis, const vec3 & thigh, int side)
+{
+	const vec3 t = pelvis.conjugate() * safe_normalized(thigh, pelvis * vec3(0, -1, 0));
+	float bent = std::atan2(-t.z(), -t.y());
+	if (bent < -135 * deg)
+		bent += 2 * std::numbers::pi_v<float>;
+	return {bent, std::asin(std::clamp(side == 0 ? -t.x() : t.x(), -1.f, 1.f))};
+}
+
+vec3 thigh_direction(const quat & pelvis, float bent, float open, int side)
+{
+	return pelvis * vec3((side == 0 ? -1 : 1) * std::sin(open), -std::cos(bent) * std::cos(open), -std::sin(bent) * std::cos(open));
+}
+
+float turn_next_to(float angle, float other)
+{
+	constexpr float turn = 2 * std::numbers::pi_v<float>;
+	return angle + turn * std::round((other - angle) / turn);
+}
+
+vec3 move_thigh(const quat & pelvis, const vec3 & from, float bent, float open, float middle, float most, int side)
+{
+	auto [last_bent, last_open] = thigh_angles(pelvis, from, side);
+	last_bent = turn_next_to(last_bent, middle);
+	const float x = bent - last_bent, y = open - last_open, distance = std::hypot(x, y), amount = distance > most ? most / distance : 1;
+	return thigh_direction(pelvis, last_bent + x * amount, last_open + y * amount, side);
+}
+
+vec3 turn_towards(const vec3 & from, const vec3 & to, float most)
+{
+	const float angle = std::acos(std::clamp(from.dot(to), -1.f, 1.f));
+	return angle > most ? vec3(quat::Identity().slerp(most / angle, quat::FromTwoVectors(from, to)) * from) : to;
+}
+
 vec3 human_knee(const vec3 & bend, const quat & pelvis, const vec3 & axis, float along, float away, float length, int side, float start)
 {
-	if (away < 0.12f * length)
-		return bend;
+	const float straight = 1 - smoothstep((away / length - 0.06f) / 0.16f);
+	const float lowest = std::lerp(std::min(-45 * deg, start), -20 * deg, straight), highest = std::lerp(std::max(75 * deg, start), 30 * deg, straight);
+	const float bent = std::max(away, 0.12f * length);
 	auto excess = [&](float angle) {
-		const vec3 thigh = axis * along + Eigen::AngleAxisf(angle, axis) * bend * away;
+		const vec3 thigh = axis * along + Eigen::AngleAxisf(angle, axis) * bend * bent;
 		const float twist = thigh_twist(pelvis, thigh, axis * length - thigh, side);
-		return std::max({0.f, std::min(-45 * deg, start) - twist, twist - std::max(75 * deg, start)});
+		return std::max({0.f, lowest - twist, twist - highest});
 	};
 	if (excess(0) <= 0)
 		return bend;
@@ -225,6 +267,12 @@ float soft_limit(float x, float noise, float limit)
 vec3 right_of(const vec3 & facing)
 {
 	return facing.cross(up);
+}
+
+float resting_ankle(const quat & foot)
+{
+	const float sole = std::max(0.f, (foot * vec3(0, 1, 0)).y()), sideways = std::abs((foot * vec3(1, 0, 0)).y()), toes_up = std::max(0.f, (foot * vec3(0, 0, -1)).y());
+	return std::max({0.025f, sole * ankle_height + sideways * 0.012f, toes_up * 0.03f + sole * 0.04f});
 }
 
 float segment_distance(const vec3 & a, const vec3 & b, const vec3 & c, const vec3 & d)
@@ -337,18 +385,17 @@ void body_solver::leave_seat()
 	if (current == posture::standing)
 		return;
 	current = candidate = posture::standing;
-	pushes = {};
+	hip_push = vec3::Zero();
 	step_now = true;
 }
 
 void body_solver::reset_pushes()
 {
 	if (current != posture::standing)
-		anchor -= pushes.hip;
+		anchor -= hip_push;
 	realigned = hip_bent = 0;
-	pushes = {};
-	for (auto & hand: contacts)
-		hand.fill({.inside = true, .pushing = false});
+	hip_push = vec3::Zero();
+	contacts.fill({.inside = true, .pushing = false});
 	blend_requested = true;
 }
 
@@ -932,9 +979,8 @@ void body_solver::change_posture(const input & in, posture detected)
 	}
 	else
 		step_now = true;
-	pushes = {};
-	for (auto & hand: contacts)
-		hand.fill({.inside = true, .pushing = false});
+	hip_push = vec3::Zero();
+	contacts.fill({.inside = true, .pushing = false});
 	if (detected == posture::standing)
 	{
 		stood_at = neck;
@@ -1407,7 +1453,7 @@ void body_solver::seated_torso(const input & in, const vec3 & neck, float dt, bo
 {
 	const float length = torso_length * user_height;
 	const bool on_floor = current == posture::floor;
-	const float lowest = (on_floor ? 0.066f : 0.15f) * user_height;
+	const float lowest = (on_floor ? floor_height : 0.15f) * user_height;
 	const float highest = (on_floor ? 0.22f : 0.38f) * user_height;
 	sway *= 1 - smoothing(dt, 0.15);
 	sway_speed = 0;
@@ -1448,30 +1494,29 @@ void body_solver::seated_torso(const input & in, const vec3 & neck, float dt, bo
 		reclining = false;
 
 	const bool arriving = in.time - seated_since < (on_floor ? 5000 : 3000) * ms;
-	if (pushes.hip.norm() < 0.01f)
+	const float ahead = offset.dot(facing), aside = offset.dot(right_of(facing));
+	const float upright = std::min(1.f, (neck.y() - upright_seat) / length), leaning = length * std::sqrt(1 - upright * upright);
+	const float most_back = on_floor ? 0.045f * user_height : std::clamp(leaning + 0.02f * user_height, 0.06f * user_height, arriving ? 0.1f * user_height : 0.3f * user_height);
+	const float most_ahead = (on_floor ? (not reclining and (arriving or in.time - steady_since > 2000 * ms) ? 0.075f : 0.3f) : arriving and not reclining ? 0.075f : 0.2f) * user_height;
+	const float most_aside = (on_floor or arriving ? 0.06f : 0.14f) * user_height;
+	const float in_line = 1 - smoothstep((std::abs(yaw_between(facing, heading(in.head.orientation, facing))) / deg - 35) / 40);
+	const vec3 wanted = facing * std::clamp(ahead, -most_back, most_ahead) + right_of(facing) * std::clamp(aside, -most_aside, most_aside);
+	const float error = (wanted - offset).norm() / user_height;
+	away_from_seat = error > 0.03f ? away_from_seat + dt : error < 0.004f ? 0 : away_from_seat;
+	if (arriving ? in.time - steady_since > 700 * ms : away_from_seat > (on_floor ? 4.5f : 7.f) and in.time - steady_since > 400 * ms)
 	{
-		const float ahead = offset.dot(facing), aside = offset.dot(right_of(facing));
-		const float upright = std::min(1.f, (neck.y() - upright_seat) / length), leaning = length * std::sqrt(1 - upright * upright);
-		const float most_back = on_floor ? 0.045f * user_height : std::clamp(leaning + 0.02f * user_height, 0.06f * user_height, arriving ? 0.1f * user_height : 0.3f * user_height);
-		const float most_ahead = (on_floor ? (not reclining and (arriving or in.time - steady_since > 2000 * ms) ? 0.075f : 0.3f) : arriving and not reclining ? 0.075f : 0.2f) * user_height;
-		const float most_aside = (on_floor or arriving ? 0.06f : 0.14f) * user_height;
-		const vec3 wanted = facing * std::clamp(ahead, -most_back, most_ahead) + right_of(facing) * std::clamp(aside, -most_aside, most_aside);
-		const float error = (wanted - offset).norm() / user_height;
-		away_from_seat = error > 0.03f ? away_from_seat + dt : error < 0.004f ? 0 : away_from_seat;
-		if (arriving ? in.time - steady_since > 700 * ms : away_from_seat > (on_floor ? 4.5f : 7.f) and in.time - steady_since > 400 * ms)
-		{
-			const vec3 slide = (wanted - offset) * smoothing(dt, arriving ? 0.35 : on_floor ? 0.8 : 1.2);
-			anchor += slide;
-			offset += slide;
-		}
+		const vec3 slide = (wanted - offset) * smoothing(dt, arriving ? 0.35 : on_floor ? 0.8 : 1.2) * in_line;
+		anchor += slide;
+		offset += slide;
 	}
 
-	const float tall = neck.y() - seat_height, shortest = (on_floor ? 0.74f : 0.66f) * length;
+	const float on_heels = on_floor ? std::clamp(neck.y() - 0.88f * length, 0.85f * floor_seat() * user_height, floor_seat() * user_height) : 0.f, seat = std::max(seat_height, on_heels);
+	const float tall = neck.y() - seat, shortest = (on_heels > floor_height * user_height ? 0.79f : on_floor ? 0.77f : 0.66f) * length;
 	if (const float needed = std::sqrt(std::max(0.f, shortest * shortest - tall * tall)); offset.norm() < needed and not (reclining and in_front < 0))
 	{
 		const vec3 back = reclining ? facing : vec3(-facing);
 		const vec3 direction = safe_normalized(offset.norm() > 0.03f * user_height ? vec3(offset.normalized() + 0.5f * back) : back, back);
-		const vec3 slide = direction * (std::min(needed, 0.6f * length) - offset.norm()) * smoothing(dt, 0.35);
+		const vec3 slide = direction * (std::min(needed, 0.6f * length) - offset.norm()) * smoothing(dt, 0.35) * in_line;
 		anchor += slide;
 		offset += slide;
 	}
@@ -1500,7 +1545,7 @@ void body_solver::seated_torso(const input & in, const vec3 & neck, float dt, bo
 		known_seat = seat_height;
 	if (offset.norm() < 0.07f * user_height)
 		upright_seat = seat_height;
-	anchor.y() = std::max(seat_height, ideal);
+	anchor.y() = std::max(seat, ideal);
 
 	if (first)
 	{
@@ -1508,7 +1553,7 @@ void body_solver::seated_torso(const input & in, const vec3 & neck, float dt, bo
 		hip_height = {anchor.y(), 0};
 	}
 	lean.update(offset, dt, 16);
-	hip_height.update(anchor.y(), dt, anchor.y() > seat_height + 0.02f * user_height ? 45 : 20);
+	hip_height.update(anchor.y(), dt, anchor.y() > seat + 0.02f * user_height ? 45 : 20);
 	last_upright_hip = horizontal(anchor);
 }
 
@@ -1573,6 +1618,8 @@ void body_solver::lying_torso(const input & in, const vec3 & neck, float dt, boo
 	float distance = std::min(horizontal(anchor - neck).norm(), reach);
 	if (const float shortest = 0.92f * reach; distance < shortest)
 		distance += (shortest - distance) * smoothing(dt, 0.4);
+	if (const float straight = 0.975f * reach; distance < straight)
+		distance += (straight - distance) * smoothing(dt, 2.5);
 	anchor = horizontal(neck) + feet_direction * distance;
 	anchor.y() = support;
 
@@ -1769,6 +1816,33 @@ void body_solver::crawling_torso(const input & in, const vec3 & neck, float dt, 
 	}
 }
 
+void body_solver::calm_down(const input & in, const vec3 & neck, float dt, bool first, vec3 & hip_position)
+{
+	const float wanted = dance.armed ? 0.f : std::clamp(in.body_smoothing, 0.f, 1.f);
+	body_smoothing += (wanted - body_smoothing) * (first ? 1 : smoothing(dt, 0.15));
+	if (std::abs(wanted - body_smoothing) < 1e-3f)
+		body_smoothing = wanted;
+	const vec3 target = hip_position;
+	if (first or teleported or dt <= 0 or body_smoothing <= 0)
+		calm_hip = {target, target};
+	else
+	{
+		if (current == posture::standing)
+		{
+			for (auto & i: calm_hip)
+				i += horizontal(target - last_hip_target);
+		}
+		const float amount = smoothing(dt, 0.13f * body_smoothing);
+		calm_hip[0] += (target - calm_hip[0]) * amount;
+		calm_hip[1] += (calm_hip[0] - calm_hip[1]) * amount;
+		const float length = torso_length * user_height, straight = (target - neck).norm();
+		const vec3 back = calm_hip[1] - neck;
+		hip_position = neck + safe_normalized(back, -up) * std::clamp(back.norm(), std::min(straight, 0.8f * length), std::max(straight, length));
+		hip_position.y() = std::max(hip_position.y(), std::min(target.y(), calm_hip[1].y()));
+	}
+	last_hip_target = target;
+}
+
 void body_solver::update_torso(const input & in, float dt, std::array<pose, joint_count> & out)
 {
 	const float length = torso_length * user_height;
@@ -1853,8 +1927,18 @@ void body_solver::update_torso(const input & in, float dt, std::array<pose, join
 		const float ahead = (steps[1].current.position - steps[0].current.position).dot(facing);
 		hip_turn = 9 * deg * gait * std::clamp(ahead / (0.2f * user_height), -1.f, 1.f);
 	}
+	calm_down(in, neck, dt, first, hip_position);
 	const vec3 spine = safe_normalized(neck - hip_position, up);
 	const quat from_hands = chest_from_hands(in, neck, dt);
+
+	const float back_length = (neck - hip_position).norm();
+	float rounded = 0;
+	if (current == posture::chair or current == posture::floor)
+	{
+		const float missing = std::clamp((1 - back_length / length - 0.015f) / 0.24f, 0.f, 1.f);
+		rounded = 48 * deg * missing * (2 - missing) * (1 - reclined);
+	}
+	round_back = first or standing ? rounded : round_back + (rounded - round_back) * smoothing(dt, 0.1);
 
 	quat hip_target, chest_target;
 	float time_constant = standing ? 0.04 : 0.08;
@@ -1882,6 +1966,11 @@ void body_solver::update_torso(const input & in, float dt, std::array<pose, join
 		const vec3 hip_facing = standing ? turn(facing, chest_facing, 0.35) : facing;
 		hip_target = basis(hip_axis, quat::FromTwoVectors(up, hip_axis) * hip_facing);
 		chest_target = basis(spine, quat::FromTwoVectors(up, spine) * chest_facing) * from_hands;
+		if (round_back > 0)
+		{
+			hip_target = hip_target * quat(Eigen::AngleAxisf(0.75f * round_back, vec3::UnitX()));
+			chest_target = chest_target * quat(Eigen::AngleAxisf(-0.15f * round_back, vec3::UnitX()));
+		}
 		if (hip_turn != 0)
 		{
 			hip_target = hip_target * quat(Eigen::AngleAxisf(hip_turn, vec3::UnitY()));
@@ -1899,6 +1988,7 @@ void body_solver::update_torso(const input & in, float dt, std::array<pose, join
 		hip_target = hip_target * quat(Eigen::AngleAxisf(std::lerp(sitting, down, reclined), vec3::UnitX()));
 	}
 
+	time_constant += 0.16f * body_smoothing;
 	rotation_time = time_constant > rotation_time ? time_constant : rotation_time + (time_constant - rotation_time) * smoothing(dt, 0.4);
 	const float amount = first ? 1 : smoothing(dt, rotation_time);
 	hip_orientation = hip_orientation.slerp(amount, hip_target).normalized();
@@ -1906,6 +1996,8 @@ void body_solver::update_torso(const input & in, float dt, std::array<pose, join
 
 	out[hip] = {hip_position, hip_orientation};
 	out[chest] = {hip_position + (neck - hip_position) * chest_fraction, chest_orientation};
+	if (round_back > 0)
+		out[chest].position -= safe_normalized(facing - spine * spine.dot(facing), facing) * 0.5f * back_length * std::tan(round_back / 2);
 	has_torso = true;
 
 	if (teleported)
@@ -1998,18 +2090,20 @@ std::array<body_solver::pose, 2> body_solver::feet_targets(const pose & hip, con
 	{
 		auto reach = [&](int side) {
 			const vec3 root = leg_root(hip, side), leg = res[side].position - root, flat = horizontal(leg);
-			const float longest = 0.985f * (thigh_length + shin_length) * user_height;
+			const float longest = (current == posture::floor ? 0.993f : 0.985f) * (thigh_length + shin_length) * user_height;
 			if (leg.norm() > longest and std::abs(leg.y()) < 0.95f * longest)
 				res[side].position = root + safe_normalized(flat, facing) * std::sqrt(longest * longest - leg.y() * leg.y()) + vec3(0, leg.y(), 0);
 		};
-		const float ground = ankle_height * user_height;
-		if (const float lowest = std::min(res[0].position.y(), res[1].position.y()); lowest > ground and (current == posture::chair ? std::min(p.feet[0].position.y(), p.feet[1].position.y()) < -0.3f : p.has_knees()))
+		std::array<float, 2> ground;
+		for (int side = 0; side < 2; ++side)
+			ground[side] = (current == posture::floor ? resting_ankle(res[side].orientation) : ankle_height) * user_height;
+		if (const float higher = std::min(res[0].position.y() - ground[0], res[1].position.y() - ground[1]); higher > 0 and (current == posture::chair ? std::min(p.feet[0].position.y(), p.feet[1].position.y()) < -0.3f : p.has_knees()))
 		{
 			for (auto & foot: res)
-				foot.position.y() -= lowest - ground;
+				foot.position.y() -= higher;
 		}
-		for (auto & foot: res)
-			foot.position.y() = std::max(foot.position.y(), ground);
+		for (int side = 0; side < 2; ++side)
+			res[side].position.y() = std::max(res[side].position.y(), ground[side]);
 		reach(0);
 		reach(1);
 		stretch_legs(hip, res);
@@ -2051,6 +2145,11 @@ body_solver::quat body_solver::pose_frame() const
 	return basis(front, legs);
 }
 
+float body_solver::floor_seat() const
+{
+	return std::max(floor_height, poses.get(posture::floor).hip_height);
+}
+
 body_pose::foot body_solver::posed_foot(int side) const
 {
 	const auto & p = poses.get(current);
@@ -2063,6 +2162,26 @@ body_pose::foot body_solver::posed_foot(int side) const
 		foot.orientation.z() *= -1;
 		if (foot.knee)
 			foot.knee->x() *= -1;
+	}
+	if (current == posture::floor)
+	{
+		constexpr float unit = leg_length;
+		const float raised = std::clamp(hip_height.value / user_height - (p.hip_height > 0 ? p.hip_height : lowest_floor_seat), -0.06f, 0.17f) / unit;
+		if (foot.knee)
+		{
+			const vec3 root((side == 0 ? -1 : 1) * hip_half_width / unit, 0, 0), thigh = *foot.knee - root, shin = foot.position - *foot.knee;
+			auto tilt = [](const vec3 & bone, float height) {
+				const float length = bone.norm(), y = std::clamp(height, -0.98f * length, 0.98f * length);
+				return vec3(safe_normalized(horizontal(bone), vec3(0, 0, -1)) * std::sqrt(length * length - y * y) + vec3(0, y, 0));
+			};
+			const float height = foot.position.y() - raised;
+			const float straight = smoothstep((safe_normalized(horizontal(thigh), up).dot(safe_normalized(horizontal(shin), up)) - 0.6f) / 0.3f);
+			const float line = height * thigh.norm() / (thigh.norm() + shin.norm()) + 0.01f;
+			foot.knee = root + tilt(thigh, std::max(thigh.y() - raised, std::lerp(-1.f, line, straight)));
+			foot.position = *foot.knee + tilt(shin, height - foot.knee->y());
+		}
+		else
+			foot.position.y() -= raised;
 	}
 	if (p.idle != body_pose::motion::none and foot.knee)
 	{
@@ -2151,12 +2270,97 @@ void body_solver::take_knee(const input & in, const pose & hip, int side, pose &
 		hanging = safe_normalized(rest_shin / shin_now - up * 1.5f * smoothstep(raised / (0.6f * shin)), -up) * shin_now;
 
 	foot.position = root + knee + hanging + movement * (1 - with_knee);
+	taken_knee[side] = knee;
 	const vec3 to_foot = foot.position - root, straight = safe_normalized(to_foot, axis);
 	const vec3 side_of_leg = knee - straight * straight.dot(knee);
 	knee_direction = side_of_leg / thigh + 0.05f * bend;
+	const vec3 front = natural_bend(hip.orientation, straight);
+	const float forwards = knee_direction.dot(front), over_head = smoothstep(((hip.orientation.conjugate() * straight).y() - 0.5f) / 0.4f);
+	knee_direction += front * (1 - over_head) * (0.5f * (forwards + std::sqrt(forwards * forwards + 0.09f)) - forwards);
 	const vec3 toes(0, 0.3, -1);
 	knee_direction = safe_normalized(knee_direction, bend) + 0.8f * with_foot * (turned * foot.orientation * toes - foot.orientation * toes);
 	knee_direction = safe_normalized(knee_direction, bend);
+	exact_knee[side] = true;
+}
+
+body_solver::vec3 body_solver::knee_front(const quat & pelvis, const vec3 & thigh, int side) const
+{
+	const auto & twist = leg_limits[side].twist;
+	return Eigen::AngleAxisf((side == 0 ? -1 : 1) * twist.middle(), thigh) * natural_bend(pelvis, thigh);
+}
+
+body_solver::vec3 body_solver::human_shin(const quat & pelvis, const vec3 & thigh, const vec3 & wanted, int side, float slack) const
+{
+	const auto & most = leg_limits[side];
+	const float inwards = std::min(most.twist.lowest, std::max(most.twist.lowest - slack, -110 * deg)), outwards = std::max(most.twist.highest, std::min(most.twist.highest + slack, 110 * deg));
+	const float half = std::min((outwards - inwards) / 2, 110 * deg);
+	const vec3 back = Eigen::AngleAxisf((side == 0 ? -1 : 1) * (inwards + outwards) / 2, thigh) * -natural_bend(pelvis, thigh), aside = thigh.cross(back);
+	const float x = wanted.dot(back), y = wanted.dot(aside), angle = std::atan2(y, x), over = std::abs(angle) - half;
+	float folded = std::hypot(x, y), towards = angle;
+	if (over > 0)
+	{
+		folded *= std::max(0.f, std::cos(std::min(over, 90 * deg)));
+		towards = std::copysign(half, angle) * (1 - smoothstep(over / (90 * deg)));
+	}
+	const float knee_angle = std::min(std::atan2(folded, wanted.dot(thigh)), most.folded);
+	return thigh * std::cos(knee_angle) + (back * std::cos(towards) + aside * std::sin(towards)) * std::sin(knee_angle);
+}
+
+void body_solver::human_leg(const pose & hip, int side, pose & foot, vec3 & knee_direction, float stretch, bool aim, bool begins, float dt)
+{
+	const float thigh = thigh_length * user_height, shin = shin_length * user_height;
+	const vec3 root = leg_root(hip, side), leg = foot.position - root, axis = safe_normalized(leg, -up);
+	const float longest = (thigh + shin) * 0.995f, distance = std::clamp(leg.norm(), std::abs(thigh - shin) + 0.05f, longest * stretch), length = std::min(distance, longest);
+	const float weight = exact_knee[side] or current == posture::standing ? 0.f : (is_lying(current) ? 0.35f : 0.9f);
+	const vec3 bend = bend_from_foot(foot, axis, safe_normalized(knee_direction, facing), weight);
+	const float along = (thigh * thigh - shin * shin + length * length) / (2 * length);
+	vec3 knee = axis * along * (distance / length) + bend * std::sqrt(std::max(0.f, thigh * thigh - along * along)), lower = axis * distance - knee;
+	if (const float folded = aim ? 0.f : 1 - smoothstep((leg.norm() / (thigh + shin) - 0.15f) / 0.2f); folded > 0)
+	{
+		knee += (taken_knee[side] - knee) * folded;
+		lower += (leg - taken_knee[side] - lower) * folded;
+	}
+
+	auto [bent, open] = thigh_angles(hip.orientation, knee, side);
+	auto & most = leg_limits[side];
+	if (begins)
+	{
+		most = {};
+		most.bent.include(bent);
+		most.open.include(open);
+		most.twist.include(start_twist[side]);
+		most.twist.include(thigh_twist(hip.orientation, knee, lower, side));
+		most.folded = std::max(most.folded, std::acos(std::clamp(knee.normalized().dot(lower.normalized()), -1.f, 1.f)));
+	}
+	if (not begins)
+		bent = turn_next_to(bent, asked_bent[side]);
+	if (const float same = turn_next_to(bent, 0); most.bent.clamp(same) == same)
+		bent = same;
+	asked_bent[side] = bent;
+	bent = most.bent.clamp(bent);
+	open = most.open.clamp(open);
+	vec3 t = thigh_direction(hip.orientation, bent, open, side);
+
+	const vec3 front = knee_front(hip.orientation, t, side);
+	vec3 s = human_shin(hip.orientation, t, safe_normalized(aim ? vec3(axis * distance - t * knee.norm()) : lower, t), side, 0);
+
+	const quat frame = body_frame();
+	if (dt > 0 and not teleported)
+	{
+		t = move_thigh(hip.orientation, frame * shown_thigh[side], bent, open, most.bent.middle(), 14 * dt, side);
+		s = turn_towards(frame * shown_shin[side], s, 14 * dt);
+	}
+	shown_thigh[side] = frame.conjugate() * t;
+	shown_shin[side] = frame.conjugate() * s;
+
+	const vec3 whole = t * thigh + s * shin;
+	const float longer = std::lerp(1.f, distance / length, smoothstep((whole.norm() / (thigh + shin) - 0.96f) / 0.03f));
+	shown_stretch[side] = dt > 0 and not teleported ? shown_stretch[side] + std::clamp(longer - shown_stretch[side], -3 * dt, 3 * dt) : longer;
+	foot.position = root + whole * shown_stretch[side];
+	foot.position.y() = std::max(foot.position.y(), 0.02f * user_height);
+	const vec3 straight = safe_normalized(foot.position - root, axis);
+	const vec3 side_of_leg = t - straight * straight.dot(t);
+	knee_direction = safe_normalized(side_of_leg + front * 0.1f * (1 - smoothstep(side_of_leg.norm() / 0.3f)), bend);
 	exact_knee[side] = true;
 }
 
@@ -2277,9 +2481,24 @@ void body_solver::step_over(std::array<pose, joint_count> & out, float dt, int o
 	const float gap = foot_gap * user_height;
 	const float d = foot_distance(left, right) / gap;
 	int & going_over = foot_over[dt > 0];
+	const bool gently = current != posture::standing and dt > 0 and not teleported;
+	auto come_down = [&](int side) {
+		auto & y = out[left_foot + side].position.y();
+		const float lowest = last_result[left_foot + side].position.y() - 2.5f * dt;
+		if (coming_down[side] and gently)
+			y = std::max(y, lowest);
+		else
+			coming_down[side] = false;
+		return y <= lowest;
+	};
 	if (d >= 1)
 	{
 		going_over = -1;
+		if (dt > 0)
+		{
+			for (int side = 0; side < 2; ++side)
+				coming_down[side] = come_down(side) and coming_down[side];
+		}
 		return;
 	}
 	const float needed = 0.072f * user_height * std::sqrt(1 - d * d);
@@ -2292,10 +2511,16 @@ void body_solver::step_over(std::array<pose, joint_count> & out, float dt, int o
 	going_over = side;
 	auto & foot = out[left_foot + side].position;
 	const float wanted = std::max(foot.y(), out[left_foot + 1 - side].position.y() + needed);
-	foot.y() = dt > 0 and not teleported ? std::clamp(wanted, foot.y(), std::max(foot.y(), last_result[left_foot + side].position.y() + 6 * dt)) : wanted;
+	foot.y() = dt > 0 and not teleported ? std::clamp(wanted, foot.y(), std::max(foot.y(), last_result[left_foot + side].position.y() + (gently ? 3 : 6) * dt)) : wanted;
+	if (dt > 0)
+	{
+		coming_down[side] = true;
+		come_down(side);
+		coming_down[1 - side] = come_down(1 - side) and coming_down[1 - side];
+	}
 }
 
-void body_solver::walk(const std::array<pose, 2> & targets, int64_t now, std::array<pose, joint_count> & out)
+void body_solver::walk(const std::array<pose, 2> & targets, int64_t now, float dt, std::array<pose, joint_count> & out)
 {
 	const bool standing = current == posture::standing;
 	const float speed = velocity.norm();
@@ -2313,10 +2538,9 @@ void body_solver::walk(const std::array<pose, 2> & targets, int64_t now, std::ar
 		foot.from = last_result[left_foot + side];
 		foot.to = targets[side];
 		foot.start = now;
-		foot.duration = duration;
+		foot.duration = duration * (standing ? 1 : 1 + 0.8f * body_smoothing);
 		foot.lift = lift;
 		stepped_at = now;
-		pushes.foot[side] = vec3::Zero();
 		const auto & other = steps[1 - side];
 		const vec3 other_from = other.duration ? other.from.position : other.current.position, other_to = other.duration ? other.to.position : other.current.position;
 		if (segment_distance(foot.from.position, foot.to.position, other_from, other_to) < foot_gap * user_height * 0.95f and other.lift < 0.05f * user_height)
@@ -2438,6 +2662,16 @@ void body_solver::walk(const std::array<pose, 2> & targets, int64_t now, std::ar
 				value->orientation = value->orientation.slerp(follow_pose, to->orientation).normalized();
 			}
 		}
+		else if (current == posture::floor and not had_offset[side])
+		{
+			const float loose = turning or looking_back > 0 ? 0.05f : 0.006f;
+			if (const float distance = (targets[side].position - foot.current.position).norm(); distance > loose)
+			{
+				const float amount = (1 - loose / distance) * smoothing(dt, 0.15);
+				foot.current.position += (targets[side].position - foot.current.position) * amount;
+				foot.current.orientation = foot.current.orientation.slerp(amount, targets[side].orientation).normalized();
+			}
+		}
 		if (foot.duration or follow_pose <= 0)
 			following[side].reset();
 		out[left_foot + side] = foot.current;
@@ -2490,8 +2724,6 @@ void body_solver::place_legs(std::array<pose, joint_count> & out, const std::arr
 			relaxed.y() *= 1 - leg_stretch * smoothstep((std::abs(bend.dot(right_of(facing))) - 0.15f) / 0.3f);
 			bend = safe_normalized(relaxed - axis * axis.dot(relaxed), bend);
 		}
-		if (pushes.knee[side] != 0)
-			bend = Eigen::AngleAxisf(pushes.knee[side], axis) * bend;
 		const float along = (thigh * thigh - shin * shin + length * length) / (2 * length) * (foot_distance / length);
 		const float away = std::sqrt(std::max(0.f, thigh * thigh - along * along));
 
@@ -2515,7 +2747,9 @@ void body_solver::place_legs(std::array<pose, joint_count> & out, const std::arr
 
 		free_ankle[side] = foot.orientation;
 		if (had_offset[side])
+		{
 			human_ankle(foot, knee, side);
+		}
 		else
 			limit_ankle(foot, knee.position);
 	}
@@ -2592,7 +2826,7 @@ void body_solver::remember_sides(const std::array<pose, joint_count> & out)
 	}
 }
 
-void body_solver::keep_apart(const std::array<vec3, 2> & root, std::array<vec3, 2> & knee, std::array<vec3, 2> & ankle, const std::array<float, 2> & thigh, const std::array<float, 2> & shin, const std::array<vec3, 2> & toes) const
+void body_solver::keep_apart(const quat & pelvis, const std::array<vec3, 2> & root, std::array<vec3, 2> & knee, std::array<vec3, 2> & ankle, const std::array<float, 2> & thigh, const std::array<float, 2> & shin, const std::array<vec3, 2> & toes) const
 {
 	const quat frame = basis(up, facing);
 	std::array<leg_shape, 2> legs;
@@ -2645,7 +2879,11 @@ void body_solver::keep_apart(const std::array<vec3, 2> & root, std::array<vec3, 
 			if (not had_offset[side])
 				continue;
 			knee[side].y() = std::max(knee[side].y(), 0.03f * user_height);
-			knee[side] = root[side] + safe_normalized(knee[side] - root[side], facing) * thigh[side];
+			auto [bent, open] = thigh_angles(pelvis, knee[side] - root[side], side);
+			const auto & most = leg_limits[side];
+			bent = std::clamp(bent, most.bent.lowest - 10 * deg, most.bent.highest + 10 * deg);
+			open = std::clamp(open, most.open.lowest - 10 * deg, most.open.highest + 10 * deg);
+			knee[side] = root[side] + thigh_direction(pelvis, bent, open, side) * thigh[side];
 			ankle[side].y() = std::max(ankle[side].y(), 0.02f * user_height);
 			ankle[side] = knee[side] + safe_normalized(ankle[side] - knee[side], -up) * shin[side];
 			update(side);
@@ -2687,7 +2925,7 @@ void body_solver::untangle_legs(std::array<pose, joint_count> & out, float dt)
 	if (held)
 	{
 		const std::array<vec3, 2> toes{out[left_foot].orientation * vec3(0, 0, -1), out[right_foot].orientation * vec3(0, 0, -1)};
-		keep_apart(root, new_knee, new_ankle, thigh, shin, toes);
+		keep_apart(out[hip].orientation, root, new_knee, new_ankle, thigh, shin, toes);
 
 		auto change = [&](const std::array<vec3, 2> & k, const std::array<vec3, 2> & a) {
 			float res = 0;
@@ -2703,7 +2941,7 @@ void body_solver::untangle_legs(std::array<pose, joint_count> & out, float dt)
 				next_knee[side] = held_from_knee[side] + 0.97f * (frame * held_knee[side]);
 				next_ankle[side] = held_from_ankle[side] + 0.97f * (frame * held_foot[side]);
 			}
-			keep_apart(root, next_knee, next_ankle, thigh, shin, toes);
+			keep_apart(out[hip].orientation, root, next_knee, next_ankle, thigh, shin, toes);
 			if (change(next_knee, next_ankle) < changed)
 			{
 				new_knee = next_knee;
@@ -2840,7 +3078,7 @@ void body_solver::untangle_legs(std::array<pose, joint_count> & out, float dt)
 			knee_fix[side] += limit((for_knee - knee_fix[side]) * amount, longest);
 			foot_fix[side] += limit((for_foot - foot_fix[side]) * amount, longest);
 		}
-		fixed[side] = std::max((knee_fix[side] + held_knee[side]).norm(), (foot_fix[side] + held_foot[side]).norm()) > 1e-3 or (fixed[side] and fixed_bend[side].dot(last_bend[side]) < 0.9995f);
+		fixed[side] = std::max((knee_fix[side] + held_knee[side]).norm(), (foot_fix[side] + held_foot[side]).norm()) > 1e-3 or (fixed[side] and fixed_bend[side].dot(last_bend[side]) < 0.9995f) or (held and had_offset[side]);
 		if (fixed[side])
 			out[left_foot + side].position += frame * (foot_fix[side] + held_foot[side]);
 	}
@@ -2849,12 +3087,21 @@ void body_solver::untangle_legs(std::array<pose, joint_count> & out, float dt)
 		for (int side = 0; side < 2; ++side)
 			out[left_foot + side].position.y() = std::max(out[left_foot + side].position.y(), shown_foot[side].y() - 2 * dt);
 	}
+	const auto remember = [&] {
+		for (int side = 0; side < 2; ++side)
+		{
+			asked_knee[side] = knee[side] - root[side];
+			asked_foot[side] = ankle[side] - root[side];
+		}
+	};
 	if (not fixed[0] and not fixed[1])
 	{
+		remember();
 		fixed_bend = last_bend;
 		shown_root = root;
 		shown_knee = knee;
 		shown_foot = ankle;
+		shown_ankle = {out[left_foot].orientation, out[right_foot].orientation};
 		return;
 	}
 	if (sitting)
@@ -2878,30 +3125,163 @@ void body_solver::untangle_legs(std::array<pose, joint_count> & out, float dt)
 		bend = raise_knee(bend, axis, (root[side] + axis * along).y(), high, (lying ? ground : 0.f) + 0.02f * h, fixed_bend[side]);
 		fixed_bend[side] = bend;
 		k.position = root[side] + axis * along + bend * high;
-		if (dt > 0 and not teleported)
+		if (had_offset[side] and not calibration_pose)
+		{
+			const auto & most = leg_limits[side];
+			auto [bent, open] = thigh_angles(out[hip].orientation, wanted, side);
+			bent = std::clamp(turn_next_to(bent, most.bent.middle()), most.bent.lowest - 10 * deg, most.bent.highest + 10 * deg);
+			open = std::clamp(open, most.open.lowest - 10 * deg, most.open.highest + 10 * deg);
+			vec3 towards = thigh_direction(out[hip].orientation, bent, open, side);
+			const bool slowly = dt > 0 and not teleported;
+			const float moved_knee = (knee[side] - root[side] - asked_knee[side]).norm(), moved_foot = (ankle[side] - root[side] - asked_foot[side]).norm();
+			if (slowly)
+				towards = move_thigh(out[hip].orientation, shown_knee[side] - shown_root[side], bent, open, most.bent.middle(), 5 * dt + 1.3f * moved_knee / t, side);
+			k.position = root[side] + towards * t;
+			towards = human_shin(out[hip].orientation, towards, safe_normalized(f.position - k.position, -up), side, 60 * deg);
+			if (slowly)
+				towards = turn_towards(safe_normalized(shown_foot[side] - shown_knee[side], towards), towards, 6 * dt + 1.3f * (moved_knee + moved_foot) / c);
+			f.position = k.position + towards * c;
+			const vec3 straight = safe_normalized(f.position - root[side], axis), out_of_line = k.position - root[side] - straight * straight.dot(k.position - root[side]);
+			fixed_bend[side] = safe_normalized(out_of_line + bend * 0.02f * h, bend);
+		}
+		else if (dt > 0 and not teleported)
 		{
 			const vec3 body = limit(root[side] - shown_root[side], 0.1);
 			k.position = shown_knee[side] + body + limit(k.position - shown_knee[side] - body, 4 * dt);
 			if (not had_offset[side])
 			{
 				f.position = shown_foot[side] + body + limit(f.position - shown_foot[side] - body, 4.5f * dt);
-				if (sitting)
+				if (current != posture::standing)
 					f.position.y() = std::max(f.position.y(), shown_foot[side].y() - 2 * dt);
 			}
 		}
 		shown_root[side] = root[side];
 		shown_knee[side] = k.position;
 		shown_foot[side] = f.position;
-		k.orientation = basis(root[side] - k.position, bend);
+		k.orientation = basis(root[side] - k.position, fixed_bend[side]);
 		if (had_offset[side])
 		{
 			const vec3 before = safe_normalized(ankle[side] - knee[side], -up), after = safe_normalized(f.position - k.position, before);
 			if (before.dot(after) > -0.9f)
 				f.orientation = (quat::FromTwoVectors(before, after) * f.orientation).normalized();
+			const quat & last = shown_ankle[side];
+			if (const float angle = last.angularDistance(f.orientation); dt > 0 and not teleported and angle > 12 * dt)
+				f.orientation = last.slerp(12 * dt / angle, f.orientation).normalized();
+			shown_ankle[side] = f.orientation;
 			continue;
 		}
 		f.orientation = free_ankle[side];
 		limit_ankle(f, k.position);
+		shown_ankle[side] = f.orientation;
+	}
+	remember();
+}
+
+void body_solver::ease_legs(std::array<pose, joint_count> & out, float dt)
+{
+	const quat & pelvis = out[hip].orientation;
+	const bool lying = is_lying(current);
+	for (int side = 0; side < 2; ++side)
+	{
+		auto & e = eased[side];
+		auto &knee = out[left_knee + side], &foot = out[left_foot + side];
+		const vec3 root = leg_root(out[hip], side);
+		const float outwards = side == 0 ? -1 : 1, surface = support - lying_height * user_height + 0.022f * user_height;
+		auto resting = [&](const vec3 & from, const vec3 & to) {
+			const vec3 bone = to - from;
+			const float length = bone.norm(), height = std::min(surface - from.y(), 0.9f * length);
+			if (not lying or bone.y() >= height or horizontal(bone).norm() < 1e-3f)
+				return to;
+			return vec3(from + horizontal(bone).normalized() * std::sqrt(length * length - height * height) + up * height);
+		};
+		const vec3 upper = resting(root, knee.position) - root, lower = resting(root + upper, root + upper + foot.position - knee.position) - root - upper;
+
+		Eigen::Array4f wanted;
+		const auto [bent, open] = thigh_angles(pelvis, upper, side);
+		const float folded = std::acos(std::clamp(upper.normalized().dot(lower.normalized()), -1.f, 1.f));
+		const float known = smoothstep((folded / deg - 4) / 14);
+		wanted << bent, open, std::lerp(e.angles[2], thigh_twist(pelvis, upper, lower, side), known), folded;
+		const vec3 ankle = ankle_rotation(foot, knee);
+
+		if (had_offset[side] and (lying or leg_smoothing > 0))
+		{
+			e.active = true;
+			e.released = 0;
+		}
+		else if (e.active)
+			e.released += dt;
+		const float going_back = lying ? 1.6 : 0.8;
+		if (not e.active or e.released > going_back or calibration_pose or dt <= 0)
+		{
+			e = {.released = 0, .angles = wanted, .ankle = ankle, .thigh = upper.norm(), .shin = lower.norm()};
+			continue;
+		}
+
+		const float faster = smoothstep((e.released / going_back - 0.3f) / 0.7f);
+		const float less = 1 - 2 * leg_smoothing;
+		const float held = lying ? 12 * std::pow(2.5f, less) : 50 * std::pow(3.f, less), limit = lying ? std::pow(2.f, less) : 7 * std::pow(3.5f, less);
+		const float stiffness = std::lerp(held, std::max(held, 70.f), faster), fastest = std::lerp(limit, std::max(limit, 8.f), faster);
+		auto follow = [&](auto & value, auto & speed, const auto & to, float most) {
+			const auto difference = (to - value).eval();
+			const float distance = difference.matrix().norm(), longest = 2 * most * fastest / stiffness;
+			const auto target = (value + difference * (distance > longest ? longest / distance : 1.f)).eval();
+			const float decay = std::exp(-stiffness * dt);
+			const auto error = (value - target).eval(), step = ((speed + error * stiffness) * dt).eval();
+			value = target + (error + step) * decay;
+			speed = (speed - step * stiffness) * decay;
+		};
+		follow(e.angles, e.speed, wanted, 4.f);
+		follow(e.ankle, e.ankle_speed, ankle, 4.f);
+		const float amount = smoothing(dt, 0.08);
+		e.thigh += (upper.norm() - e.thigh) * amount;
+		e.shin += (lower.norm() - e.shin) * amount;
+
+		const vec3 thigh = thigh_direction(pelvis, e.angles[0], e.angles[1], side);
+		const vec3 front = Eigen::AngleAxisf(outwards * e.angles[2], thigh) * natural_bend(pelvis, thigh);
+		knee.position = resting(root, root + thigh * e.thigh);
+		foot.position = resting(knee.position, knee.position + (thigh * std::cos(e.angles[3]) - front * std::sin(e.angles[3])) * e.shin);
+		knee.orientation = basis(root - knee.position, front);
+		const float angle = e.ankle.norm();
+		foot.orientation = (shin_frame(foot, knee) * (angle > 1e-4f ? quat(Eigen::AngleAxisf(angle, e.ankle / angle)) : quat::Identity())).normalized();
+	}
+
+	const bool held = (had_offset[0] or had_offset[1]) and (eased[0].active or eased[1].active) and dt > 0 and not teleported and not calibration_pose;
+	if (not held and std::max({eased_apart[0].norm(), eased_apart[1].norm(), eased_apart[2].norm(), eased_apart[3].norm()}) < 1e-3f)
+	{
+		eased_apart.fill(vec3::Zero());
+		return;
+	}
+	std::array<vec3, 2> root, knee, ankle, toes;
+	std::array<float, 2> thigh, shin;
+	for (int side = 0; side < 2; ++side)
+	{
+		root[side] = leg_root(out[hip], side);
+		knee[side] = out[left_knee + side].position;
+		ankle[side] = out[left_foot + side].position;
+		toes[side] = out[left_foot + side].orientation * vec3(0, 0, -1);
+		thigh[side] = (knee[side] - root[side]).norm();
+		shin[side] = (ankle[side] - knee[side]).norm();
+	}
+	auto apart_knee = knee, apart_ankle = ankle;
+	if (held)
+		keep_apart(pelvis, root, apart_knee, apart_ankle, thigh, shin, toes);
+	for (int side = 0; side < 2; ++side)
+	{
+		auto & knee_push = eased_apart[side];
+		auto & ankle_push = eased_apart[2 + side];
+		const float amount = dt > 0 ? smoothing(dt, held ? 0.03f : 0.2f) : 1;
+		knee_push += (apart_knee[side] - knee[side] - knee_push) * amount;
+		ankle_push += (apart_ankle[side] - ankle[side] - ankle_push) * amount;
+		if (std::max(knee_push.norm(), ankle_push.norm()) < 1e-4f)
+			continue;
+		auto &k = out[left_knee + side], &f = out[left_foot + side];
+		const vec3 old_shin = ankle[side] - knee[side];
+		const vec3 front = k.orientation * vec3(0, 0, -1), before = (root[side] - knee[side]).normalized();
+		k.position = root[side] + safe_normalized(knee[side] + knee_push - root[side], -before) * thigh[side];
+		f.position = k.position + safe_normalized(ankle[side] + ankle_push - k.position, -up) * shin[side];
+		const vec3 after = (root[side] - k.position).normalized();
+		k.orientation = basis(after, quat::FromTwoVectors(before, after) * front);
+		f.orientation = (quat::FromTwoVectors(old_shin, f.position - k.position) * f.orientation).normalized();
 	}
 }
 
@@ -2955,7 +3335,7 @@ void body_solver::place_arms(const input & in, float dt, std::array<pose, joint_
 			const float low = smoothstep((0.4f - neck.y() / user_height) / 0.24f);
 			hint = right_of(facing) * sign * std::lerp(0.3f, 1.f, low) - facing * std::lerp(0.75f, 0.12f, low) + up * std::lerp(-0.35f, 0.3f, low);
 		}
-		if (in.joints and not calibration_pose and not crawling)
+		if (in.joints and not calibration_pose and not crawling and not in.feet[side])
 		{
 			const vec3 seen = in.joints->elbow[side] - in.joints->shoulder[side];
 			const vec3 away = seen - axis * axis.dot(seen);
@@ -2971,7 +3351,8 @@ void body_solver::place_arms(const input & in, float dt, std::array<pose, joint_
 			bend = raise_knee(bend, axis, (shoulder + axis * along).y(), away, 0.025f * user_height, elbow_hint[side]);
 		auto & elbow = out[left_elbow + side];
 		elbow.position = shoulder + axis * along + bend * away;
-		elbow.orientation = basis(shoulder - elbow.position, -bend);
+		const vec3 to_shoulder = shoulder - elbow.position;
+		elbow.orientation = basis(to_shoulder, axis.cross(bend).cross(to_shoulder));
 		const vec3 moved = hand - last_palm[side];
 		const bool appeared = calibration_pose or moved.norm() > 0.1;
 		limit_speed(elbow, left_elbow + side, appeared ? vec3(vec3::Zero()) : moved, appeared ? 8 : 3, dt);
@@ -2981,26 +3362,11 @@ void body_solver::place_arms(const input & in, float dt, std::array<pose, joint_
 
 void body_solver::push(const input & in, float dt, std::array<pose, joint_count> & out, result & res)
 {
-	const bool upright = not is_lying(current);
-	const quat to_body = body_frame().conjugate();
-
-	if (upright and dt > 0)
-	{
-		std::array<bool, pushed_count> touched{};
-		for (const auto & hand: contacts)
-			for (int i = 0; i < pushed_count; ++i)
-				touched[i] |= hand[i].pushing;
-		if (not touched[pushed_chest])
-			pushes.chest *= 1 - smoothing(dt, 1);
-		if (current == posture::standing and not touched[pushed_hip])
-			pushes.hip *= 1 - smoothing(dt, 1);
-	}
-
 	for (int side = 0; side < 2; ++side)
 	{
-		if (not in.push or not in.hands[side] or in.feet[side] or calibration_pose or dance.armed)
+		if (not in.push or not is_lying(current) or not in.hands[side] or in.feet[side] or calibration_pose)
 		{
-			contacts[side].fill({.inside = true, .pushing = false});
+			contacts[side] = {.inside = true, .pushing = false};
 			if (in.hands[side])
 				last_hand[side] = in.hands[side]->position;
 			hand_speed[side] = vec3::Zero();
@@ -3011,88 +3377,33 @@ void body_solver::push(const input & in, float dt, std::array<pose, joint_count>
 			hand_speed[side] += ((hand - last_hand[side]) / dt - velocity - hand_speed[side]) * smoothing(dt, 0.05);
 		last_hand[side] = hand;
 
-		struct part
+		constexpr float radius = 0.175;
+		auto & state = contacts[side];
+		const vec3 away = out[hip].position - hand;
+		const float distance = away.norm();
+		if (distance > radius + 0.02)
 		{
-			pushed_part id;
-			joint j;
-			float radius;
-		};
-		for (const auto & [id, j, radius]: {
-		             part{pushed_hip, hip, 0.175},
-		             part{pushed_chest, chest, 0.17},
-		             part{pushed_left_knee, left_knee, 0.13},
-		             part{pushed_right_knee, right_knee, 0.13},
-		             part{pushed_left_foot, left_foot, 0.13},
-		             part{pushed_right_foot, right_foot, 0.13},
-		     })
-		{
-			auto & state = contacts[side][id];
-			const vec3 away = out[j].position - hand;
-			const float distance = away.norm();
-			if (distance > radius + 0.02)
-			{
-				state = {};
-				continue;
-			}
-			if (not state.inside)
-			{
-				state = {.inside = true, .pushing = hand_speed[side].dot(away) > 0.1f * distance};
-			}
-			const float depth = radius - distance;
-			if (not state.pushing or depth <= 0 or distance < 0.01)
-				continue;
-
-			const vec3 movement = away * (depth / distance);
-			const vec3 local = to_body * movement;
-			res.touch[side] = std::max(res.touch[side], std::clamp(0.25f + depth / 0.02f, 0.f, 1.f));
-			switch (id)
-			{
-				case pushed_hip:
-					if (current == posture::standing)
-						pushes.hip = limit(pushes.hip + local, 0.35);
-					else
-					{
-						const bool lying = is_lying(current);
-						const vec3 slide = horizontal(lying ? vec3(away * (0.5f * std::clamp(hand_step.dot(away) / distance, 0.f, depth) / distance)) : movement);
-						anchor += slide;
-						pushes.hip += slide;
-						if (lying)
-						{
-							const vec3 towards = safe_normalized(horizontal(anchor - neck_position(in.head)), feet_direction);
-							const float turned = yaw_between(feet_direction, towards);
-							realigned = std::remainder(realigned + turned, 2 * std::numbers::pi_v<float>);
-							feet_direction = towards;
-							hip_bent = std::clamp(hip_bent - 0.8f * turned, -25 * deg, 25 * deg);
-						}
-					}
-					break;
-				case pushed_chest:
-					pushes.chest = limit(pushes.chest + local, 0.12);
-					break;
-				case pushed_left_knee:
-				case pushed_right_knee: {
-					const int leg = id == pushed_left_knee ? 0 : 1;
-					const vec3 root = leg_root(out[hip], leg);
-					const vec3 axis = safe_normalized(out[left_foot + leg].position - root, -up);
-					const vec3 knee = out[j].position - root;
-					const vec3 radial = knee - axis * axis.dot(knee);
-					if (radial.norm() > 0.05)
-					{
-						const float angle = axis.cross(radial).dot(movement) / radial.squaredNorm();
-						pushes.knee[leg] = std::clamp(pushes.knee[leg] + std::clamp(angle, -0.2f, 0.2f), -1.3f, 1.3f);
-					}
-					break;
-				}
-				case pushed_left_foot:
-				case pushed_right_foot: {
-					auto & offset = pushes.foot[id == pushed_left_foot ? 0 : 1];
-					offset = limit(offset + local, 0.7);
-					break;
-				}
-				case pushed_count:
-					break;
-			}
+			state = {};
+			continue;
 		}
+		if (not state.inside)
+		{
+			const bool rests = -away.y() > 0.7f * distance or -away.dot(out[hip].orientation * up) > 0.6f * distance;
+			state = {.inside = true, .pushing = hand_speed[side].dot(away) > 0.1f * distance and not rests};
+		}
+		const float depth = radius - distance;
+		if (not state.pushing or depth <= 0 or distance < 0.01)
+			continue;
+
+		res.touch[side] = std::max(res.touch[side], std::clamp(0.25f + depth / 0.02f, 0.f, 1.f));
+		const vec3 slide = horizontal(away * (0.5f * std::clamp(hand_step.dot(away) / distance, 0.f, depth) / distance));
+		anchor += slide;
+		hip_push += slide;
+		const vec3 towards = safe_normalized(horizontal(anchor - neck_position(in.head)), feet_direction);
+		const float turned = yaw_between(feet_direction, towards);
+		realigned = std::remainder(realigned + turned, 2 * std::numbers::pi_v<float>);
+		feet_direction = towards;
+		hip_bent = std::clamp(hip_bent - 0.8f * turned, -25 * deg, 25 * deg);
 	}
 }
 
@@ -3113,6 +3424,7 @@ body_solver::result body_solver::update(const input & in)
 	}
 
 	leg_stretch = std::clamp(in.leg_stretch, 0.f, 1.f);
+	leg_smoothing = std::clamp(in.leg_smoothing, 0.f, 1.f);
 	learn_height(head_height, dt);
 	watch_movement(in, dt);
 	watch_back(in, dt);
@@ -3188,7 +3500,7 @@ body_solver::result body_solver::update(const input & in)
 					foot.lift = 0;
 				}
 			}
-			walk(targets, in.time, out);
+			walk(targets, in.time, dt, out);
 			for (int side = 0; side < 2; ++side)
 			{
 				auto & foot = out[left_foot + side];
@@ -3246,11 +3558,14 @@ body_solver::result body_solver::update(const input & in)
 				start_ankle[side] = first ? vec3(vec3::Zero()) : ankle_rotation(last_result[left_foot + side], last_result[left_knee + side]);
 				start_twist[side] = first ? 0 : thigh_twist(last_result[hip].orientation, last_result[left_knee + side].position - leg_root(last_result[hip], side), last_result[left_foot + side].position - last_result[left_knee + side].position, side);
 				start_shin[side] = first ? vec3(-up) : vec3(frame.conjugate() * safe_normalized(last_result[left_foot + side].position - last_result[left_knee + side].position, -up));
-				if (start_position[side] != hand->start.position)
-				{
-					start_frame[side] = frame;
-					start_position[side] = hand->start.position;
-				}
+				shown_shin[side] = start_shin[side];
+				shown_stretch[side] = 1;
+				shown_thigh[side] = first ? vec3(-up) : vec3(frame.conjugate() * safe_normalized(last_result[left_knee + side].position - leg_root(last_result[hip], side), -up));
+			}
+			if (start_position[side] != hand->start.position)
+			{
+				start_frame[side] = frame;
+				start_position[side] = hand->start.position;
 			}
 			const quat to_start = start_frame[side].conjugate(), to_current = frame.conjugate();
 			const vec3 movement = to_current * hand->current.position - to_start * hand->start.position;
@@ -3258,7 +3573,7 @@ body_solver::result body_solver::update(const input & in)
 			if (changed[side] ? rotation.w() < 0 : rotation.dot(hand_turn[side]) < 0)
 				rotation.coeffs() = -rotation.coeffs();
 			hand_turn[side] = rotation;
-			foot_turn[side] = foot_turn[side].slerp(smoothing(dt, 0.06), soften(rotation)).normalized();
+			foot_turn[side] = foot_turn[side].slerp(smoothing(dt, 0.06), lying ? quat::Identity().slerp(0.4f, soften(rotation)) : soften(rotation)).normalized();
 
 			foot = targets[side];
 			const quat turned = (frame * foot_turn[side] * to_current).normalized();
@@ -3310,31 +3625,12 @@ body_solver::result body_solver::update(const input & in)
 		}
 	}
 
-	const vec3 neck = neck_position(in.head);
-	if (not calibration_pose)
+	for (int side = 0; side < 2; ++side)
 	{
-		if (current == posture::standing and pushes.hip.norm() > 1e-4)
-		{
-			const float length = (out[hip].position - neck).norm();
-			out[hip].position = neck + safe_normalized(out[hip].position + frame * pushes.hip - neck, -up) * length;
-			out[hip].position.y() = std::max(out[hip].position.y(), lying_height * user_height);
-			const quat bent = quat::FromTwoVectors(chest_orientation * vec3(0, 1, 0), safe_normalized(neck - out[hip].position, up));
-			out[hip].orientation = (bent * out[hip].orientation).normalized();
-			out[chest].orientation = (bent * out[chest].orientation).normalized();
-			out[chest].position = out[hip].position + (neck - out[hip].position) * chest_fraction;
-		}
-		out[chest].position += frame * pushes.chest;
-		for (int side = 0; side < 2; ++side)
-		{
-			if (not in.feet[side])
-			{
-				auto & foot = out[left_foot + side].position;
-				foot += frame * pushes.foot[side];
-				foot.y() = std::max(foot.y(), 0.02f * user_height);
-			}
-		}
-		if (not lying and pushes.foot[0].norm() + pushes.foot[1].norm() > 0)
-			separate(out[pushes.foot[0].norm() > pushes.foot[1].norm() ? left_foot : right_foot], out[pushes.foot[0].norm() > pushes.foot[1].norm() ? right_foot : left_foot], pushes.foot[0].norm() > pushes.foot[1].norm() ? 0 : 1, false);
+		if (not in.feet[side])
+			continue;
+		human_leg(out[hip], side, out[left_foot + side], knee_directions[side], stretch[side], in.legs == leg_control::foot, changed[side], dt);
+		steps[side] = {.current = out[left_foot + side]};
 	}
 
 	if (blend_requested or feet_blend_requested)
@@ -3371,7 +3667,7 @@ body_solver::result body_solver::update(const input & in)
 	}
 	for (int i: {hip, chest, left_foot, right_foot})
 		out[i] = blends[i].apply(out[i], in.time);
-	const float swept = sweep.start ? std::min(1.f, (in.time - sweep.start) * 1e-9f / 1.f) : 1.f;
+	const float swept = sweep.start ? std::min(1.f, (in.time - sweep.start) * 1e-9f / (1 + 0.6f * body_smoothing)) : 1.f;
 	if (swept >= 1)
 		sweep.start = 0;
 	for (int side = 0; swept < 1 and side < 2; ++side)
@@ -3428,6 +3724,7 @@ body_solver::result body_solver::update(const input & in)
 
 	const auto simple = out;
 	untangle_legs(out, dt);
+	ease_legs(out, dt);
 	for (int i: {left_knee, right_knee, left_foot, right_foot})
 	{
 		const float under = std::max(0.f, 0.008f * user_height - out[i].position.y());

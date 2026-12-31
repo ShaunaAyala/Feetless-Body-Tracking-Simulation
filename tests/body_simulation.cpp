@@ -43,11 +43,14 @@ void test_scenes(const fs::path & directory)
 {
 	int frames = 0;
 	int different = 0;
+	int count = 0;
 	for (const auto & scene: scenes::all())
 	{
 		body_simulation body(directory, {});
 		auto s = with_height();
 		s.twerk = scene.dance;
+		s.body_smoothing = std::array{0.f, 0.4f, 1.f}[++count % 3];
+		s.leg_smoothing = std::array{0.5f, 0.f, 1.f, 0.8f}[count % 4];
 		s.tpose_calibration = false;
 		body.apply(s);
 
@@ -68,6 +71,8 @@ void test_scenes(const fs::path & directory)
 			in.detect_all_fours = s.detect_all_fours;
 			in.detect_lying_front = s.detect_lying_front;
 			in.leg_stretch = s.leg_stretch;
+			in.body_smoothing = s.body_smoothing;
+			in.leg_smoothing = s.leg_smoothing;
 			const auto out = body.update({.time = time, .head = in.head, .hands = in.hands});
 			in.head.orientation.normalize();
 			for (auto & hand: in.hands)

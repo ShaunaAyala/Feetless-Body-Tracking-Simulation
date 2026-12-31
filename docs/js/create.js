@@ -144,7 +144,8 @@ const start = async () => {
 	const tilt = slider('tilt', -40, 40, () => current().tilt, value => (current().tilt = value));
 	const height = slider('height', 13, 34, () => (current().hip[1] / data.height) * 100, value => legs.lift(current(), value / 100), ' %');
 	$('#foot').append(...sliders);
-	$('#hips').append(tilt, height);
+	const seat = slider('seat', 5, 25, () => (current().hip[1] / data.height) * 100, value => legs.lift(current(), value / 100), ' %');
+	$('#hips').append(tilt, height, seat);
 
 	const DOTS = [['hip', -1], ['knee', 0], ['knee', 1], ['foot', 0], ['foot', 1]];
 	let lastCamera = null;
@@ -266,8 +267,10 @@ const start = async () => {
 		sliders.forEach(s => s.refresh());
 		tilt.refresh();
 		height.refresh();
+		seat.refresh();
 		tilt.hidden = state.posture === 'all_fours';
 		height.hidden = !tilt.hidden;
+		seat.hidden = state.posture !== 'floor';
 		press('#side', state.side);
 		press('#motions', state.motion);
 		press('#postures', state.posture);

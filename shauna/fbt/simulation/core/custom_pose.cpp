@@ -1,9 +1,13 @@
 #include "shauna/fbt/simulation/core/custom_pose.h"
 
+#include "shauna/fbt/simulation/core/platform.h"
 #include "shauna/fbt/simulation/core/text.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <magic_enum.hpp>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -61,13 +65,19 @@ custom_pose finish(custom_pose pose)
 		pose.title = "FBT";
 	if (pose.frames.empty() or pose.frames.size() > custom_pose::max_frames)
 		wrong("pose.not_pose");
+	const bool with_height = pose.posture == body_posture::floor and std::ranges::any_of(pose.frames, [](const auto & i) { return i.pose.hip_height > 0; });
 	for (auto & [duration, frame]: pose.frames)
 	{
 		duration = pose.frames.size() == 1 ? 0 : std::clamp(duration, shortest, longest);
 		if (not std::isfinite(duration) or not std::isfinite(frame.hip_pitch) or not std::isfinite(frame.hip_height))
 			wrong("pose.not_possible");
 		frame.hip_pitch = std::clamp(frame.hip_pitch, -1.f, 1.f);
-		frame.hip_height = pose.posture == body_posture::all_fours ? std::clamp(frame.hip_height, 0.13f, 0.34f) : 0;
+		if (pose.posture == body_posture::all_fours)
+			frame.hip_height = std::clamp(frame.hip_height, 0.13f, 0.34f);
+		else if (with_height)
+			frame.hip_height = frame.hip_height > 0 ? std::clamp(frame.hip_height, 0.05f, 0.25f) : 0.066f;
+		else
+			frame.hip_height = 0;
 		for (auto & foot: frame.feet)
 		{
 			check(foot.position);
@@ -392,5 +402,47 @@ std::vector<custom_pose> custom_pose::read(std::string_view text)
 		}
 	}
 	return res;
+}
+
+namespace
+{
+std::string file_name(const std::string & title)
+{
+	std::string res;
+	for (unsigned char c: title)
+	{
+		if (std::isalnum(c) and c < 128)
+			res += char(std::tolower(c));
+		else if (not res.empty() and res.back() != '-')
+			res += '-';
+	}
+	while (not res.empty() and res.back() == '-')
+		res.pop_back();
+	return "pose-" + (res.empty() ? "1" : res.substr(0, 40));
+}
+}
+
+std::vector<custom_pose> custom_pose::save(std::string_view content, const std::filesystem::path & directory)
+{
+	auto found = read(content);
+	std::error_code ec;
+	std::filesystem::create_directories(directory, ec);
+	const auto first = content.find_first_not_of(" \t\r\n");
+	const std::string extension = first != std::string_view::npos and (content[first] == '{' or content[first] == '[') ? ".json" : ".txt";
+	const auto name = file_name(found.at(0).title);
+	for (int i = 1; i < 1000; ++i)
+	{
+		const auto path = directory / (name + (i > 1 ? "-" + std::to_string(i) : "") + extension);
+		if (std::filesystem::exists(path, ec))
+		{
+			std::ifstream file(path, std::ios::binary);
+			if (std::string{std::istreambuf_iterator<char>(file), {}} != content)
+				continue;
+		}
+		else if (not platform::replace_file(path, content, false))
+			throw std::runtime_error(format_text("settings.unwritable", platform::to_show(path)));
+		return found;
+	}
+	throw std::runtime_error(name);
 }
 }

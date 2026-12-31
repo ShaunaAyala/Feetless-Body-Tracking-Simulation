@@ -53,6 +53,18 @@ std::string read_file(const std::filesystem::path & path)
 }
 }
 
+device_info read_info(vr::PropertyContainerHandle_t device)
+{
+	auto read = [&](vr::ETrackedDeviceProperty property) { return vr::VRProperties()->GetStringProperty(device, property); };
+	return {
+	        .model = read(vr::Prop_ModelNumber_String),
+	        .manufacturer = read(vr::Prop_ManufacturerName_String),
+	        .system = read(vr::Prop_TrackingSystemName_String),
+	        .type = read(vr::Prop_ControllerType_String),
+	        .render_model = read(vr::Prop_RenderModelName_String),
+	};
+}
+
 std::optional<body_solver::pose> read_pose(const vr::TrackedDevicePose_t & pose)
 {
 	if (not pose.bPoseIsValid or not pose.bDeviceIsConnected)
@@ -74,7 +86,7 @@ std::pair<std::optional<grip_offset>, const char *> device_finder::find_grip(con
 	if (const auto it = grips.find(key); it != grips.end())
 		return it->second;
 
-	std::pair<std::optional<grip_offset>, const char *> res{std::nullopt, "driver.grip_unknown"};
+	std::pair<std::optional<grip_offset>, const char *> res{std::nullopt, "driver.grip_general"};
 	std::vector<std::string> models;
 	for (const auto & file: model_files(render_model))
 	{
@@ -96,6 +108,8 @@ std::pair<std::optional<grip_offset>, const char *> device_finder::find_grip(con
 		if (const auto grip = grip_from_model(model, "handgrip"); grip and not res.first)
 			res = {grip, "driver.grip_model"};
 	}
+	if (not res.first and models.empty())
+		return res;
 	return grips[key] = res;
 }
 
@@ -177,11 +191,9 @@ devices device_finder::find()
 	devices res;
 	auto * properties = vr::VRProperties();
 	const auto headset = properties->TrackedDeviceToPropertyContainer(vr::k_unTrackedDeviceIndex_Hmd);
-	res.headset = properties->GetInt32Property(headset, vr::Prop_DeviceClass_Int32) == vr::TrackedDeviceClass_HMD;
-	if (not res.headset)
+	if (properties->GetInt32Property(headset, vr::Prop_DeviceClass_Int32) != vr::TrackedDeviceClass_HMD)
 		return res;
-	res.headset_model = properties->GetStringProperty(headset, vr::Prop_ModelNumber_String);
-	res.headset_system = properties->GetStringProperty(headset, vr::Prop_TrackingSystemName_String);
+	res.headset = read_info(headset);
 	res.height_from_floor = find_floor(headset);
 
 	std::vector<uint32_t> unknown;
@@ -205,14 +217,11 @@ devices device_finder::find()
 
 	for (const auto & [index, side]: found)
 	{
-		const auto container = properties->TrackedDeviceToPropertyContainer(index);
-		controller c{
-		        .index = index,
-		        .type = properties->GetStringProperty(container, vr::Prop_ControllerType_String),
-		        .model = properties->GetStringProperty(container, vr::Prop_ModelNumber_String),
-		        .grip = {},
-		};
-		std::tie(c.grip, c.grip_source) = find_grip(c.type, properties->GetStringProperty(container, vr::Prop_RenderModelName_String), side);
+		controller c{.index = index, .info = read_info(properties->TrackedDeviceToPropertyContainer(index)), .grip = {}};
+		const auto [grip, source] = find_grip(c.info.type, c.info.render_model, side);
+		c.grip = grip.value_or(general_grip());
+		c.known = grip.has_value();
+		c.grip_source = source;
 		res.hands[side].push_back(std::move(c));
 	}
 	return res;

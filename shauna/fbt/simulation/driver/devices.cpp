@@ -71,6 +71,11 @@ std::optional<grip_offset> known_grip(std::string_view type, int side)
 	return std::nullopt;
 }
 
+grip_offset general_grip()
+{
+	return {{0, -0.0093f, 0.1065f}, {9, 0, 0}};
+}
+
 body_solver::pose to_grip(const body_solver::pose & raw, const grip_offset & offset)
 {
 	constexpr float degree = std::numbers::pi_v<float> / 180;

@@ -10,7 +10,7 @@
 
 namespace shauna::fbt::simulation
 {
-extern const std::pair<const char *, const char *> embedded_locales[];
+extern const std::pair<const char *, const unsigned char *> embedded_locales[];
 extern const int embedded_locales_count;
 }
 

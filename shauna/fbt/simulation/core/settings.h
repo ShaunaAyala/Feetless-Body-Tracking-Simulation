@@ -1,12 +1,15 @@
 #pragma once
 
 #include "shauna/fbt/simulation/core/body_posture.h"
+#include "shauna/fbt/simulation/core/buttons.h"
+#include "shauna/fbt/simulation/core/device_names.h"
 
 #include <array>
 #include <cstdint>
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -36,14 +39,19 @@ struct settings
 	body_posture posture = body_posture::automatic;
 	std::map<body_posture, std::string> poses;
 	float hip_motion = 1.5;
+	float body_smoothing = 0;
+	float leg_smoothing = 0.5;
 	float leg_stretch = 0.5;
 	float feet_reach = 1.5;
+	bool legs_by_hand = true;
 	leg_control legs = leg_control::mixed;
 	bool push_body = true;
 	bool twerk = false;
 	bool detect_all_fours = true;
 	bool detect_lying_front = true;
 	bool tpose_calibration = true;
+	bool calibration_sound = true;
+	bool vrchat_calibration = true;
 	std::optional<float> floor;
 	uint8_t trackers = hip | chest | knees | feet | elbows;
 	bool record = false;
@@ -56,12 +64,33 @@ struct settings
 		bool vertical = true;
 		bool operator==(const drag &) const = default;
 	} space_drag;
+	struct button_choices
+	{
+		combination legs{.held = trigger | stick, .hand = {}};
+		combination drag{.held = stick, .hand = 1};
+		combination drag_back{.held = stick, .hand = 0};
+		bool operator==(const button_choices &) const = default;
+	} buttons;
 	bool wants_space_drag() const
 	{
 		return enabled and space_drag.enabled;
 	}
+	bool wants_legs_by_hand() const
+	{
+		return enabled and legs_by_hand;
+	}
+	bool wants_buttons() const
+	{
+		return wants_space_drag() or wants_legs_by_hand();
+	}
+
+	headset_choice headset = headset_choice::automatic;
 
 	bool local_connection = true;
+	bool steamvr_menu = true;
+	bool check_updates = true;
+
+	uint16_t vrchat_port = 9000;
 
 	float rate = 90;
 	float prediction = 20;
@@ -73,6 +102,16 @@ struct settings
 	static std::string example();
 	std::string to_text() const;
 	std::string to_json() const;
+};
+
+settings change_settings(const std::filesystem::path &, std::string_view patch);
+struct settings_unfinished : std::runtime_error
+{
+	using std::runtime_error::runtime_error;
+};
+struct settings_unwritable : std::runtime_error
+{
+	using std::runtime_error::runtime_error;
 };
 
 const std::string & posture_name(body_posture);

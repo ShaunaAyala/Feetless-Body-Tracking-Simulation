@@ -1,9 +1,12 @@
 cmake_minimum_required(VERSION 3.25)
 project(shauna_fbt_simulation
-	VERSION 0.1.0
+	VERSION 0.6.0
 	DESCRIPTION "Feetless Body Tracking Simulation (FBT Simulation)"
 	LANGUAGES CXX
 )
+if (WIN32)
+	enable_language(RC)
+endif()
 
 if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 	set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
@@ -31,29 +34,39 @@ if (WIN32)
 endif()
 
 file(GLOB SHAUNA_FBT_SIMULATION_LOCALES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/locales/*.json)
-set(SHAUNA_FBT_SIMULATION_LOCALES_SOURCE "#include <utility>\n\nnamespace shauna::fbt::simulation\n{\nextern const std::pair<const char *, const char *> embedded_locales[] = {\n")
+set(SHAUNA_FBT_SIMULATION_LOCALES_SOURCE "#include <utility>\n\nnamespace\n{\n")
+set(SHAUNA_FBT_SIMULATION_LOCALES_LIST "")
 list(LENGTH SHAUNA_FBT_SIMULATION_LOCALES SHAUNA_FBT_SIMULATION_LOCALES_COUNT)
 foreach (path IN LISTS SHAUNA_FBT_SIMULATION_LOCALES)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${path})
 	get_filename_component(code ${path} NAME_WE)
-	file(READ ${path} content)
-	string(APPEND SHAUNA_FBT_SIMULATION_LOCALES_SOURCE "{\"${code}\", R\"FBTJSON(${content})FBTJSON\"},\n")
+	file(READ ${path} content HEX)
+	string(REGEX REPLACE "(..)" "0x\\1," content "${content}")
+	string(REGEX REPLACE "((0x..,)(0x..,)(0x..,)(0x..,)(0x..,)(0x..,)(0x..,)(0x..,)(0x..,))" "\\1\n" content "${content}")
+	string(APPEND SHAUNA_FBT_SIMULATION_LOCALES_SOURCE "constexpr unsigned char ${code}[] = {\n${content}0};\n")
+	string(APPEND SHAUNA_FBT_SIMULATION_LOCALES_LIST "{\"${code}\", ${code}},\n")
 endforeach()
-string(APPEND SHAUNA_FBT_SIMULATION_LOCALES_SOURCE "};\nextern const int embedded_locales_count = ${SHAUNA_FBT_SIMULATION_LOCALES_COUNT};\n} // namespace shauna::fbt::simulation\n")
+string(APPEND SHAUNA_FBT_SIMULATION_LOCALES_SOURCE "} // namespace\n\nnamespace shauna::fbt::simulation\n{\nextern const std::pair<const char *, const unsigned char *> embedded_locales[] = {\n${SHAUNA_FBT_SIMULATION_LOCALES_LIST}};\nextern const int embedded_locales_count = ${SHAUNA_FBT_SIMULATION_LOCALES_COUNT};\n} // namespace shauna::fbt::simulation\n")
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/locales.cpp CONTENT "${SHAUNA_FBT_SIMULATION_LOCALES_SOURCE}" @ONLY)
 
 add_library(shauna_fbt_simulation_core STATIC
 	shauna/fbt/simulation/core/body_poses.cpp
 	shauna/fbt/simulation/core/body_solver.cpp
+	shauna/fbt/simulation/core/buttons.cpp
 	shauna/fbt/simulation/core/control.cpp
 	shauna/fbt/simulation/core/custom_pose.cpp
+	shauna/fbt/simulation/core/device_names.cpp
 	shauna/fbt/simulation/core/local_server.cpp
 	shauna/fbt/simulation/core/log.cpp
 	shauna/fbt/simulation/core/platform.cpp
+	shauna/fbt/simulation/core/report.cpp
 	shauna/fbt/simulation/core/settings.cpp
+	shauna/fbt/simulation/core/sound.cpp
 	shauna/fbt/simulation/core/body_simulation.cpp
 	shauna/fbt/simulation/core/text.cpp
 	shauna/fbt/simulation/core/vrchat_log.cpp
+	shauna/fbt/simulation/core/vrchat_options.cpp
+	shauna/fbt/simulation/core/vrchat_triggers.cpp
 	${CMAKE_CURRENT_BINARY_DIR}/locales.cpp
 )
 target_include_directories(shauna_fbt_simulation_core PUBLIC ${PROJECT_SOURCE_DIR})
@@ -71,8 +84,12 @@ if (SHAUNA_FBT_SIMULATION_DRIVER)
 	else()
 		set(SHAUNA_FBT_SIMULATION_DRIVER_PLATFORM linux64)
 	endif()
+	set(SHAUNA_FBT_SIMULATION_PACKAGE ${CMAKE_BINARY_DIR}/package.tar.gz)
 	add_subdirectory(shauna/fbt/simulation/driver)
+	add_subdirectory(shauna/fbt/simulation/client)
+	add_subdirectory(shauna/fbt/simulation/menu)
 	add_subdirectory(shauna/fbt/simulation/space_drag)
+	add_subdirectory(shauna/fbt/simulation/setup)
 endif()
 if (SHAUNA_FBT_SIMULATION_TESTS)
 	enable_testing()

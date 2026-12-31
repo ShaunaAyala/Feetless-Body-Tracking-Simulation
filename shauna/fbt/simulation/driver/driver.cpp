@@ -1,12 +1,17 @@
 #include "shauna/fbt/simulation/driver/device_finder.h"
 #include "shauna/fbt/simulation/driver/helper.h"
 #include "shauna/fbt/simulation/core/control.h"
+#include "shauna/fbt/simulation/core/device_names.h"
 #include "shauna/fbt/simulation/core/log.h"
+#include "shauna/fbt/simulation/core/names.h"
 #include "shauna/fbt/simulation/core/platform.h"
 #include "shauna/fbt/simulation/core/settings.h"
+#include "shauna/fbt/simulation/core/sound.h"
 #include "shauna/fbt/simulation/core/body_simulation.h"
 #include "shauna/fbt/simulation/driver/tracker.h"
 #include "shauna/fbt/simulation/core/vrchat_log.h"
+#include "shauna/fbt/simulation/core/vrchat_options.h"
+#include "shauna/fbt/simulation/core/vrchat_triggers.h"
 
 #include <atomic>
 #include <chrono>
@@ -79,6 +84,80 @@ public:
 	}
 };
 
+const std::string & side_name(int side)
+{
+	return text(side == 0 ? "driver.left" : "driver.right");
+}
+
+class controller_watch
+{
+	enum
+	{
+		unknown,
+		moving,
+		frozen,
+		lost,
+	} state = unknown;
+	Eigen::Vector3f last{};
+	clock::time_point changed{};
+	int lines = 0;
+
+public:
+	void look(const std::optional<body_simulation::pose> & pose, int side, clock::time_point now)
+	{
+		constexpr int most = 60;
+		if (pose and (state == unknown or state == lost or pose->position != last))
+		{
+			if ((state == frozen or state == lost) and lines < most)
+				log_info("driver.hand_back", side_name(side), std::chrono::duration<float>(now - changed).count());
+			last = pose->position;
+			state = moving;
+			changed = now;
+		}
+		else if (state == moving and now - changed > 1s)
+		{
+			state = pose ? frozen : lost;
+			if (++lines < most)
+				log_info(pose ? "driver.hand_frozen" : "driver.hand_lost", side_name(side));
+		}
+	}
+};
+
+class leg_watch
+{
+	bool active = false;
+	std::optional<Eigen::Vector3f> hand_start, foot_start;
+	float hand_far = 0, foot_far = 0;
+	int frames = 0, without_hand = 0;
+
+public:
+	void look(bool moves, int side, const body_simulation::input & in, const std::optional<body_simulation::output> & out)
+	{
+		if (not moves)
+		{
+			if (active)
+				log_info("legs.moved", side_name(side), hand_far * 100, foot_far * 100, frames ? 100.f * float(without_hand) / float(frames) : 0.f);
+			*this = {};
+			return;
+		}
+		active = true;
+		if (not in.head or not out)
+			return;
+		++frames;
+		auto measure = [&](const Eigen::Vector3f & position, std::optional<Eigen::Vector3f> & start, float & most) {
+			const Eigen::Vector3f from_head = position - in.head->position;
+			if (not start)
+				start = from_head;
+			most = std::max(most, (from_head - *start).norm());
+		};
+		if (in.hands[side])
+			measure(in.hands[side]->position, hand_start, hand_far);
+		else
+			++without_hand;
+		measure(out->joints[side == 0 ? body_solver::left_foot : body_solver::right_foot].position, foot_start, foot_far);
+	}
+};
+
 class provider : public vr::IServerTrackedDeviceProvider
 {
 	std::unique_ptr<log_file> file;
@@ -92,8 +171,11 @@ class provider : public vr::IServerTrackedDeviceProvider
 
 	std::atomic<uint8_t> wanted = 0;
 	std::atomic<uint8_t> feet = 0;
-	std::atomic<bool> dragging = false;
-	std::optional<helper> drag_program;
+	std::atomic<clock::rep> feet_told = 0;
+	std::atomic<bool> buttons_wanted = false;
+	std::atomic<bool> menu_wanted = false;
+	std::optional<helper> buttons_program;
+	std::optional<helper> menu_program;
 	std::atomic<int> posture = 0;
 	std::atomic<float> height = 0;
 	std::atomic<bool> tracked = false;
@@ -132,9 +214,11 @@ vr::EVRInitError provider::Init(vr::IVRDriverContext * context)
 		added.assign(trackers.size(), false);
 		finder = std::make_unique<device_finder>();
 #ifdef _WIN32
-		drag_program.emplace(platform::own_directory() / "shauna_fbt_simulation_space_drag.exe");
+		buttons_program.emplace(platform::own_directory() / "shauna_fbt_simulation_space_drag.exe", text("driver.buttons_program"));
+		menu_program.emplace(platform::own_directory() / "shauna_fbt_simulation_menu.exe", names::display);
 #else
-		drag_program.emplace(platform::own_directory() / "shauna_fbt_simulation_space_drag");
+		buttons_program.emplace(platform::own_directory() / "shauna_fbt_simulation_space_drag", text("driver.buttons_program"));
+		menu_program.emplace(platform::own_directory() / "shauna_fbt_simulation_menu", names::display);
 #endif
 		next_search = {};
 		thread = std::jthread([this](std::stop_token stop) { run(stop); });
@@ -159,8 +243,10 @@ void provider::Cleanup()
 	trackers.clear();
 	added.clear();
 	finder.reset();
-	drag_program.reset();
-	dragging = false;
+	buttons_program.reset();
+	menu_program.reset();
+	buttons_wanted = false;
+	menu_wanted = false;
 	found = {};
 	wanted = 0;
 	feet = 0;
@@ -178,9 +264,11 @@ void provider::RunFrame()
 	try
 	{
 		auto current = finder->find();
-		const bool ready = current.headset;
-		if (drag_program)
-			drag_program->keep(dragging and ready and not vr::VRServerDriverHost()->IsExiting());
+		const bool ready = current.headset.has_value();
+		if (buttons_program)
+			buttons_program->keep(buttons_wanted and ready and not vr::VRServerDriverHost()->IsExiting());
+		if (menu_program)
+			menu_program->keep(menu_wanted and ready and not vr::VRServerDriverHost()->IsExiting());
 		{
 			std::lock_guard lock(mutex);
 			found = std::move(current);
@@ -208,7 +296,10 @@ void provider::RunFrame()
 std::string provider::debug(std::string_view request)
 {
 	if (request.starts_with("feet ") and request.size() == 6 and request[5] >= '0' and request[5] <= '3')
+	{
 		feet = request[5] - '0';
+		feet_told = clock::now().time_since_epoch().count();
+	}
 	return "{\"tracked\": " + std::string(tracked ? "true" : "false") +
 	       ", \"posture\": " + std::to_string(posture) +
 	       ", \"height\": " + std::to_string(height) +
@@ -262,7 +353,8 @@ void provider::run(std::stop_token stop)
 		body->load_poses(poses_directory);
 		body->apply(current);
 		wanted = current.enabled ? current.trackers : 0;
-		dragging = current.wants_space_drag();
+		buttons_wanted = current.wants_buttons();
+		menu_wanted = current.steamvr_menu;
 		connect_menu();
 		tell_poses();
 	}
@@ -271,10 +363,42 @@ void provider::run(std::stop_token stop)
 		log_warning("driver.error", std::string(e.what()));
 		return;
 	}
-	vrchat_log vrchat([&](vrchat_log::event event) { body->set_application_calibrating(event != vrchat_log::event::finished); });
+	calibration_sound sound(platform::data_directory());
+	vrchat_triggers triggers;
+	std::atomic<bool> vrchat_calibrated = false;
+	vrchat_log vrchat([&](vrchat_log::event event) {
+		body->set_application_calibrating(event != vrchat_log::event::finished);
+		if (event == vrchat_log::event::started)
+			triggers.begin(clock::now());
+		else
+			triggers.end();
+		if (event == vrchat_log::event::calibrated)
+			vrchat_calibrated = true;
+	});
+	int calibrations = body->calibrations();
+	bool sound_failed = false;
+	std::optional<vrchat_options::result> vrchat_now;
+	auto look_at_vrchat = [&] {
+		const auto next = vrchat_options::read();
+		if (vrchat_now and vrchat_now->off == next.off and vrchat_now->now == next.now)
+			return;
+		vrchat_now = next;
+		if (next.now == vrchat_options::state::ready)
+			log_info("vrchat.ready");
+		else if (next.now == vrchat_options::state::missing)
+		{
+			std::string off;
+			for (const auto & i: next.off)
+				off += (off.empty() ? "" : ", ") + i;
+			log_warning("vrchat.off", off);
+		}
+	};
+	auto next_look = clock::now();
 
 	devices known;
 	std::array<std::optional<controller>, 2> logged_hands;
+	std::array<controller_watch, 2> hand_watch;
+	std::array<leg_watch, 2> leg_moves;
 	std::array<uint32_t, 2> used{vr::k_unTrackedDeviceIndexInvalid, vr::k_unTrackedDeviceIndexInvalid};
 	bool logged_head = false;
 	bool logged_floor = false;
@@ -300,7 +424,8 @@ void provider::run(std::stop_token stop)
 				current = *next;
 				body->apply(current);
 				wanted = current.enabled ? current.trackers : 0;
-				dragging = current.wants_space_drag();
+				buttons_wanted = current.wants_buttons();
+				menu_wanted = current.steamvr_menu;
 				logged_hands = {};
 				connect_menu();
 			}
@@ -312,8 +437,13 @@ void provider::run(std::stop_token stop)
 			std::lock_guard lock(mutex);
 			if (known != found)
 			{
-				if (found.headset and (known.headset_model != found.headset_model or known.headset_system != found.headset_system))
-					log_info("driver.headset", found.headset_model, found.headset_system);
+				if (found.headset and known.headset != found.headset)
+				{
+					const auto & h = *found.headset;
+					log_info("driver.headset", headset_name(h), h.model, h.system);
+					if (not is_known_headset(h))
+						log_info("driver.headset_new", h.model, h.manufacturer, h.system, h.type);
+				}
 				if (found.headset and (not logged_floor or known.height_from_floor != found.height_from_floor))
 				{
 					logged_floor = true;
@@ -325,7 +455,13 @@ void provider::run(std::stop_token stop)
 				known = found;
 			}
 		}
-		body->set_feet_active(feet);
+		if (feet and now.time_since_epoch() - clock::duration(feet_told) > 1s)
+		{
+			feet = 0;
+			log_warning("legs.forgotten");
+		}
+		const uint8_t legs = feet;
+		body->set_feet_active(legs);
 
 		std::memset(poses, 0, sizeof(poses));
 		vr::VRServerDriverHost()->GetRawTrackedDevicePoses(current.prediction / 1000, poses, vr::k_unMaxTrackedDeviceCount);
@@ -350,6 +486,7 @@ void provider::run(std::stop_token stop)
 				if (read_pose(poses[i.index]) and (not chosen or i.index == used[side]))
 					chosen = &i;
 			}
+			hand_watch[side].look(chosen ? read_pose(poses[chosen->index]) : std::nullopt, side, now);
 			if (not chosen)
 				continue;
 			used[side] = chosen->index;
@@ -357,9 +494,13 @@ void provider::run(std::stop_token stop)
 			if (logged_hands[side] != *chosen)
 			{
 				logged_hands[side] = *chosen;
-				log_info("driver.controller", text(side == 0 ? "driver.left" : "driver.right"), chosen->model, chosen->type, text(by_hand ? "driver.grip_settings" : chosen->grip_source));
+				if (known.hands[side].size() > 1)
+					log_info("driver.several_controllers", side_name(side), known.hands[side].size());
+				log_info("driver.controller", text(side == 0 ? "driver.left" : "driver.right"), chosen->info.model, chosen->info.type, text(by_hand ? "driver.grip_settings" : chosen->grip_source));
+				if (not chosen->known and not by_hand)
+					log_info("driver.controller_new", chosen->info.model, chosen->info.manufacturer, chosen->info.system, chosen->info.type, chosen->info.render_model);
 			}
-			auto grip = to_grip(*read_pose(poses[chosen->index]), by_hand ? *current.grip[side] : chosen->grip.value_or(grip_offset{}));
+			auto grip = to_grip(*read_pose(poses[chosen->index]), by_hand ? *current.grip[side] : chosen->grip);
 			grip.position.y() += up;
 			in.hands[side] = grip;
 		}
@@ -374,6 +515,8 @@ void provider::run(std::stop_token stop)
 			out = body->update(in);
 		if (out)
 			posture = int(out->posture);
+		for (int side = 0; side < 2; ++side)
+			leg_moves[side].look(legs & (1 << side), side, in, out);
 		height = body->height();
 		tracked = out.has_value();
 		if (menu and now >= next_status)
@@ -386,13 +529,15 @@ void provider::run(std::stop_token stop)
 			        .floor = current.enabled ? std::optional(body->floor() - up) : std::nullopt,
 			        .calibrating = body->calibrating(),
 			        .calibrations = body->calibrations(),
-			        .headset = known.headset ? known.headset_model : std::string(),
+			        .headset = known.headset ? headset_name(*known.headset, current.headset) : std::string(),
+			        .headset_unsure = known.headset and is_unsure_headset(*known.headset),
 			        .controllers = {},
+			        .legs = legs,
 			};
 			for (int side = 0; side < 2; ++side)
 			{
 				if (in.hands[side] and logged_hands[side])
-					status.controllers[side] = logged_hands[side]->model;
+					status.controllers[side] = controller_name(logged_hands[side]->info);
 			}
 			menu->set_status(status);
 		}
@@ -424,6 +569,20 @@ void provider::run(std::stop_token stop)
 			if (now >= next_error)
 				log_warning("driver.error", std::string(e.what()));
 			next_error = now + 10s;
+		}
+		if (triggers.update(now, current.enabled and current.vrchat_calibration, current.vrchat_port))
+			log_warning("vrchat.no_answer");
+		const bool in_vrchat = vrchat_calibrated.exchange(false);
+		if (const int count = body->calibrations(); in_vrchat or count != calibrations)
+		{
+			calibrations = count;
+			if (current.calibration_sound and not sound.play() and not std::exchange(sound_failed, true))
+				log_warning("sound.failed");
+		}
+		if (now >= next_look)
+		{
+			next_look = now + 5s;
+			look_at_vrchat();
 		}
 		next_frame = std::max(next_frame + std::chrono::duration_cast<clock::duration>(std::chrono::duration<float>(1 / current.rate)), now);
 		std::this_thread::sleep_until(next_frame);

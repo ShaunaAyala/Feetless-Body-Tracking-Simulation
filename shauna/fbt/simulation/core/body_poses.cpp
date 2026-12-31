@@ -30,6 +30,19 @@ Eigen::Quaternionf convert_rotation(float pitch, float roll, float yaw)
 	        AngleAxisf(-roll * deg, Vector3f::UnitZ()));
 }
 
+struct community_foot
+{
+	float pitch, roll, yaw, x, y, z;
+};
+
+shauna::fbt::simulation::body_pose::foot convert_foot(int side, const community_foot & f)
+{
+	return {
+	        .position = convert_position(f.x, f.y, f.z) * leg_unit + Eigen::Vector3f(side == 0 ? -leg_joint : leg_joint, 0, 0),
+	        .orientation = convert_rotation(f.pitch, f.roll, f.yaw),
+	};
+}
+
 std::vector<posture> postures_from_tag(const std::string & tag)
 {
 	if (tag == "Seat")
@@ -94,6 +107,34 @@ void body_poses::add_builtin()
 		add(p, title, {mirror(right.thigh), mirror(right.shin), mirror(right.toes)}, right, idle, hip_height);
 	};
 
+	struct floor_leg
+	{
+		float thigh, knee, shin, ankle;
+		Vector3f toes, top;
+	};
+	auto sit = [&](const char * title, float hip_height, const floor_leg & left, const floor_leg & right) {
+		auto foot = [&](int side, const floor_leg & l) {
+			constexpr float unit = body_pose::leg_length;
+			const float sign = side == 0 ? -1 : 1;
+			auto bone = [&](float angle, float up, float length) {
+				const float flat = std::sqrt(length * length - up * up);
+				return Vector3f(Vector3f(sign * std::sin(angle * deg) * flat, up, -std::cos(angle * deg) * flat) / unit);
+			};
+			const Vector3f root(sign * body_pose::hip_half_width / unit, 0, 0);
+			const Vector3f knee = root + bone(l.thigh, l.knee - hip_height, body_pose::thigh_length), ankle = knee + bone(l.shin, l.ankle - l.knee, body_pose::shin_length);
+			const Vector3f toes = Vector3f(sign * l.toes.x(), l.toes.y(), l.toes.z()).normalized(), top(sign * l.top.x(), l.top.y(), l.top.z());
+			const Vector3f y = (top - toes * toes.dot(top)).normalized();
+			Eigen::Matrix3f m;
+			m << y.cross(-toes), y, -toes;
+			return body_pose::foot{.position = ankle, .orientation = Eigen::Quaternionf(m).normalized(), .knee = knee};
+		};
+		poses[posture::floor].push_back({.title = title, .feet = {foot(0, left), foot(1, right)}, .hip_height = hip_height});
+	};
+
+	auto community = [&](posture p, const char * title, const community_foot & left, const community_foot & right) {
+		poses[p].push_back({.title = title, .feet = {convert_foot(0, left), convert_foot(1, right)}});
+	};
+
 	using enum posture;
 	both(chair, "SP - Classic", {{0.06, 0.04, -1}, {0.02, -1, 0.05}, {0.1, 0, -1}});
 	both(chair, "SP - Cute", {{-0.06, 0.04, -1}, {0.32, -1, 0.05}, {-0.45, 0, -1}});
@@ -104,15 +145,20 @@ void body_poses::add_builtin()
 	add(chair, "SP - Figure 4", {{-0.02, 0.02, -1}, {0, -1, 0.02}, {-0.08, 0, -1}}, {{0.75, 0.14, -1}, {-0.484, 0.14, -0.07}, {0, -0.2, -1}});
 	add(chair, "SP - Lotus", {{-0.7, 0.08, -0.75}, {1, -0.1, 0.16}, {0.5, -0.15, -1}}, {{0.7, 0.08, -0.75}, {-1, -0.06, -0.14}, {-0.5, -0.15, -1}});
 
-	both(floor, "SP - Classic", {{0.08, 0.1, -1}, {0.02, -0.14, -1}, {0.15, 1, -0.35}});
-	both(floor, "SP - Cute", {{0.15, -0.08, -1}, {0.42, 0, 1}, {0.5, -0.25, 1}});
-	add(floor, "SP - Lotus", {{-0.72, 0.12, -0.72}, {1, -0.18, 0.16}, {0.5, -0.15, -1}}, {{0.72, 0.12, -0.72}, {-1, -0.15, -0.14}, {-0.5, -0.15, -1}});
-	both(floor, "SP - Kneel", {{0.12, -0.1, -1}, {-0.02, 0.02, 1}, {-0.05, -0.3, 1}});
-	add(floor, "SP - Mermaid", {{-0.28, 0, -1}, {-0.45, -0.02, 0.9}, {-0.6, -0.3, 1}}, {{0.12, -0.05, -1}, {-0.43, 0, 0.9}, {-0.4, -0.3, 1}});
-	both(floor, "SP - Hug", {{-0.03, 0.85, -0.62}, {0.03, -1, -0.32}, {0.05, 0, -1}});
-	add(floor, "SP - Relax", {{-0.12, 0.08, -1}, {-0.02, -0.13, -1}, {-0.25, 1, -0.35}}, {{0.08, 0.75, -0.72}, {0.02, -1, -0.5}, {0.1, 0, -1}});
+	both(floor, "SP - Classic", {{0.1, 0.27, -1}, {-0.04, -0.4, -1}, {0.12, 0.85, -0.6}});
+	community(floor, "SP - Side Sit", {1.08, 75.06, -39.96, 0.23, -0.35, -0.1}, {-16.92, 84.96, -28.08, 0.44, -0.52, -0.1});
+	sit("SP - Lotus", 0.088, {54, 0.05, -87, 0.026, {-0.82, 0, -0.57}, {0.57, 0, -0.82}}, {47, 0.05, -55, 0.026, {-0.5, 0, -0.87}, {0.87, 0, -0.5}});
+	const floor_leg cute{-1, 0.036, 130, 0.026, {0.7, -0.05, 0.7}, {0.7, -0.3, -0.7}}, kneel{8, 0.036, 184, 0.026, {-0.05, -0.05, 1}, {0, -1, 0}}, butterfly{52, 0.05, -49, 0.026, {-0.05, 0.1, -1}, {1, 0.1, 0}}, hug{4, 0.25, 0, 0.045, {0.14, 0, -1}, {0, 1, 0}};
+	sit("SP - Cute", 0.088, cute, cute);
+	sit("SP - Kneel", 0.15, kneel, kneel);
+	sit("SP - Mermaid", 0.088, {48, 0.036, -50, 0.026, {-0.55, 0, -0.83}, {0.83, 0, -0.55}}, {-1, 0.036, 130, 0.026, {0.7, -0.03, 0.7}, {0.7, -0.1, -0.7}});
+	sit("SP - Butterfly", 0.088, butterfly, butterfly);
+	sit("SP - Hug", 0.088, hug, hug);
+	sit("SP - Relax", 0.088, {9, 0.067, 3, 0.036, {0.1, 1, -0.3}, {0, 0.3, 1}}, {6, 0.24, 0, 0.045, {0.12, 0, -1}, {0, 1, 0}});
+	sit("SP - Long", 0.088, {2, 0.067, -5, 0.036, {0.1, 1, -0.45}, {0, 0.45, 1}}, {1, 0.09, -10, 0.078, {0.1, 1, -0.45}, {0, 0.45, 1}});
 
 	both(lying_back, "SP - Classic", {{0.08, 0.05, -1}, {0.02, -0.1, -1}, {0.25, 1, -0.5}});
+	community(lying_back, "SP - Lay Back", {61.02, -12.96, 3.06, 0.91, 0.16, -0.1}, {61.02, 12.96, -3.06, 0.82, -0.23, -0.02});
 	both(lying_back, "SP - Cute", {{-0.06, 0.75, -0.66}, {0.25, -1, -0.55}, {-0.3, -0.05, -1}});
 	both(lying_back, "SP - Knees Up", {{0, 0.78, -0.63}, {0.03, -1, -0.45}, {0.12, -0.05, -1}});
 	add(lying_back, "SP - Relax", {{-0.12, 0.04, -1}, {0, -0.09, -1}, {-0.3, 1, -0.4}}, {{0.12, 0.72, -0.7}, {0.02, -1, -0.52}, {0.1, -0.05, -1}});
@@ -127,6 +173,7 @@ void body_poses::add_builtin()
 	both(lying_front, "SP - Star", {{0.5, 0, -1}, {0.4, 0, -1}, {0.5, 0.45, -1}});
 
 	add(lying_side, "SP - Classic", {{0, 0.4, -1}, {0.02, -0.35, -1}, {0, 0.7, -1}}, {{-0.1, 0.25, -1}, {-0.02, -0.4, -1}, {0, 0.6, -1}});
+	community(lying_side, "SP - Lay Side", {41.04, 10.08, -12.96, 0.74, 0.47, -0.07}, {52.92, 1.08, -3.96, 0.84, 0, -0.1});
 	add(lying_side, "SP - Siren", {{0.12, 0.02, -1}, {0.1, -0.02, -1}, {0, 0.6, -1}}, {{-0.08, 0.9, -0.5}, {-0.02, -0.9, -0.38}, {0, -0.35, -1}});
 	add(lying_side, "SP - Lounge", {{0, 0.95, -0.75}, {0.02, -0.7, -1}, {0, 0.6, -1}}, {{-0.1, 0.75, -0.8}, {-0.03, -0.8, -1}, {0, 0.5, -1}});
 	add(lying_side, "SP - Fetal", {{0, 1, -0.1}, {0.02, -0.45, -1}, {0, 0.6, -1}}, {{-0.1, 1, -0.3}, {-0.03, -0.6, -1}, {0, 0.6, -1}});
@@ -172,10 +219,7 @@ void body_poses::load(const std::filesystem::path & saves, const std::filesystem
 			for (auto [i, name]: {std::pair{0, "Left"}, std::pair{1, "Right"}})
 			{
 				const auto & foot = json.at(name);
-				pose.feet[i] = {
-				        .position = convert_position(number(foot, "X"), number(foot, "Y"), number(foot, "Z")) * leg_unit + Eigen::Vector3f(i == 0 ? -leg_joint : leg_joint, 0, 0),
-				        .orientation = convert_rotation(number(foot, "Pitch"), number(foot, "Roll"), number(foot, "Yaw")),
-				};
+				pose.feet[i] = convert_foot(i, {number(foot, "Pitch"), number(foot, "Roll"), number(foot, "Yaw"), number(foot, "X"), number(foot, "Y"), number(foot, "Z")});
 			}
 			for (const auto & tag: json.at("tags"))
 			{
@@ -237,6 +281,8 @@ void body_poses::load_state()
 		{
 			const auto title = json.value(std::string(magic_enum::enum_name(p)), std::string{});
 			auto it = std::ranges::find(list, title, &body_pose::title);
+			if (it == list.end())
+				it = std::ranges::find(list, "SP - " + title, &body_pose::title);
 			if (it != list.end())
 				selected[p] = it - list.begin();
 		}

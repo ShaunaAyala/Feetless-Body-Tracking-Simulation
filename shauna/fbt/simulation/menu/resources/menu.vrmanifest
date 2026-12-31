@@ -1,0 +1,22 @@
+{
+	"source": "builtin",
+	"applications": [
+		{
+			"app_key": "shauna.fbt.simulation.menu",
+			"launch_type": "binary",
+			"binary_path_windows": "../bin/win64/shauna_fbt_simulation_menu.exe",
+			"binary_path_linux": "../bin/linux64/shauna_fbt_simulation_menu",
+			"is_dashboard_overlay": true,
+			"strings": {
+				"en_us": {
+					"name": "FBT Simulation",
+					"description": "The settings of the simulated body"
+				},
+				"es_es": {
+					"name": "FBT Simulation",
+					"description": "Los ajustes del cuerpo simulado"
+				}
+			}
+		}
+	]
+}

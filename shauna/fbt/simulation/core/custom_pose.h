@@ -2,6 +2,7 @@
 
 #include "shauna/fbt/simulation/core/body_poses.h"
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +35,7 @@ struct custom_pose
 	static custom_pose from_code(std::string_view);
 	static std::vector<custom_pose> read(std::string_view);
 	std::string code() const;
+	static std::vector<custom_pose> save(std::string_view content, const std::filesystem::path & directory);
 
 	static constexpr std::string_view prefix = "FBT1-";
 	static bool has_code(std::string_view text)

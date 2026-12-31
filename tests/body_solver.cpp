@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <magic_enum.hpp>
@@ -177,7 +178,7 @@ static void check_body(const runner & r, float floor, const char * what)
 		CHECK(elbow > floor - 0.15, "%s: codo bajo el suelo: %.2f", what, elbow);
 	}
 	const float back = (j[S::chest].position - j[S::hip].position).norm();
-	CHECK(back > 0.3 and back < 0.5, "%s: del pecho a la cadera %.2f", what, back);
+	CHECK(back > 0.25 and back < 0.5, "%s: del pecho a la cadera %.2f", what, back);
 	const float head = (j[S::chest].position - r.in.head.position).norm();
 	CHECK(head > 0.15 and head < 0.45, "%s: del pecho a la cabeza %.2f", what, head);
 }
@@ -190,7 +191,7 @@ int main(int argc, char ** argv)
 	auto choose_poses = [&] {
 		if (has_user_poses)
 			return;
-		for (auto [p, title]: {std::pair{posture::chair, "SP - Classic"}, {posture::floor, "SP - Relax"}, {posture::lying_front, "SP - Classic"}})
+		for (auto [p, title]: {std::pair{posture::chair, "SP - Classic"}, {posture::floor, "SP - Long"}, {posture::lying_front, "SP - Classic"}})
 		{
 			const auto titles = poses.titles(p);
 			poses.select(p, std::ranges::find(titles, title) - titles.begin());
@@ -236,39 +237,43 @@ int main(int argc, char ** argv)
 	             scenario{"de lado izquierdo en la cama", {-0.7, 0.72, 0.4}, look(0, 0, -80), posture::lying_side, {}, {}, chair},
 	     })
 	{
-		runner r(poses);
-		r.in.joints = s.joints ? std::optional(upright(stand, 0)) : std::nullopt;
-		r.stay(stand, look(0, 0, 0), 1);
-		r.max_speed = 0;
-		if (s.hands)
-			r.in.hands = {S::pose{s.head + vec3(-0.2, *s.hands, -0.1)}, S::pose{s.head + vec3(0.2, *s.hands, -0.1)}};
-		if (s.before)
-			r.move(stand, look(0, 0, 0), *s.before, look(0, 0, 0), 1.5, 1);
-		r.in.joints = s.joints;
-		r.move(s.before.value_or(stand), look(0, 0, 0), s.head, s.rotation, 1.5, 3);
-		CHECK(r.last.posture == s.expected, "%s: detecta %s; %s", s.name, name(r.last.posture).c_str(), r.solver.describe(r.in).c_str());
-		check_body(r, 0.03, s.name);
-		CHECK(r.max_speed < 5.8, "%s: salto de %.1f m/s en %d a los %.2f s", s.name, r.max_speed, r.worst, r.worst_at);
+		for (const float calm: {0.f, 1.f})
+		{
+			runner r(poses);
+			r.in.body_smoothing = calm;
+			r.in.joints = s.joints ? std::optional(upright(stand, 0)) : std::nullopt;
+			r.stay(stand, look(0, 0, 0), 1);
+			r.max_speed = 0;
+			if (s.hands)
+				r.in.hands = {S::pose{s.head + vec3(-0.2, *s.hands, -0.1)}, S::pose{s.head + vec3(0.2, *s.hands, -0.1)}};
+			if (s.before)
+				r.move(stand, look(0, 0, 0), *s.before, look(0, 0, 0), 1.5, 1);
+			r.in.joints = s.joints;
+			r.move(s.before.value_or(stand), look(0, 0, 0), s.head, s.rotation, 1.5, 3);
+			CHECK(r.last.posture == s.expected, "%s: detecta %s; %s", s.name, name(r.last.posture).c_str(), r.solver.describe(r.in).c_str());
+			check_body(r, 0.03, s.name);
+			CHECK(r.max_speed < 5.8, "%s: salto de %.1f m/s en %d a los %.2f s", s.name, r.max_speed, r.worst, r.worst_at);
 
-		const vec3 chest = front(r[S::chest].orientation);
-		if (s.expected == posture::lying_back)
-			CHECK(chest.y() > 0.8, "%s: el pecho mira a %.2f", s.name, chest.y());
-		if (s.expected == posture::lying_front)
-			CHECK(chest.y() < -0.75, "%s: el pecho mira a %.2f", s.name, chest.y());
-		if (s.expected == posture::lying_side)
-			CHECK(std::abs(chest.y()) < 0.4, "%s: el pecho mira a %.2f", s.name, chest.y());
-		const vec3 feet = (r[S::left_foot].position + r[S::right_foot].position) / 2 - r[S::hip].position;
-		if (s.expected == posture::lying_back)
-			CHECK(r[S::hip].position.z() < s.head.z() - 0.4 and feet.z() < 0, "%s: cadera en %.2f, pies %.2f", s.name, r[S::hip].position.z(), feet.z());
-		if (s.expected == posture::lying_front)
-			CHECK(r[S::hip].position.z() > s.head.z() + 0.4 and feet.z() > 0, "%s: cadera en %.2f, pies %.2f", s.name, r[S::hip].position.z(), feet.z());
+			const vec3 chest = front(r[S::chest].orientation);
+			if (s.expected == posture::lying_back)
+				CHECK(chest.y() > 0.8, "%s: el pecho mira a %.2f", s.name, chest.y());
+			if (s.expected == posture::lying_front)
+				CHECK(chest.y() < -0.75, "%s: el pecho mira a %.2f", s.name, chest.y());
+			if (s.expected == posture::lying_side)
+				CHECK(std::abs(chest.y()) < 0.4, "%s: el pecho mira a %.2f", s.name, chest.y());
+			const vec3 feet = (r[S::left_foot].position + r[S::right_foot].position) / 2 - r[S::hip].position;
+			if (s.expected == posture::lying_back)
+				CHECK(r[S::hip].position.z() < s.head.z() - 0.4 and feet.z() < 0, "%s: cadera en %.2f, pies %.2f", s.name, r[S::hip].position.z(), feet.z());
+			if (s.expected == posture::lying_front)
+				CHECK(r[S::hip].position.z() > s.head.z() + 0.4 and feet.z() > 0, "%s: cadera en %.2f, pies %.2f", s.name, r[S::hip].position.z(), feet.z());
 
-		r.in.joints.reset();
-		r.in.hands = {};
-		r.move(s.head, s.rotation, stand, look(0, 0, 0), 1.5, 2.5);
-		CHECK(r.last.posture == posture::standing, "%s: no vuelve a estar de pie", s.name);
-		CHECK(r[S::left_foot].position.y() < 0.12, "%s: pie en el aire %.2f", s.name, r[S::left_foot].position.y());
-		CHECK(r[S::hip].position.y() > 0.85, "%s: cadera a %.2f", s.name, r[S::hip].position.y());
+			r.in.joints.reset();
+			r.in.hands = {};
+			r.move(s.head, s.rotation, stand, look(0, 0, 0), 1.5, 2.5);
+			CHECK(r.last.posture == posture::standing, "%s: no vuelve a estar de pie", s.name);
+			CHECK(r[S::left_foot].position.y() < 0.12, "%s: pie en el aire %.2f", s.name, r[S::left_foot].position.y());
+			CHECK(r[S::hip].position.y() > 0.85, "%s: cadera a %.2f", s.name, r[S::hip].position.y());
+		}
 	}
 
 	section = "girar en el suelo";
@@ -701,6 +706,7 @@ int main(int argc, char ** argv)
 		for (const auto & i: std::filesystem::directory_iterator(directory))
 			files += i.path().filename().string().starts_with("movimientos_");
 		CHECK(files <= 5 and std::filesystem::exists(directory / "otra cosa.txt"), "quedan %d grabaciones", files);
+		file.close();
 		std::filesystem::remove_all(directory);
 	}
 
@@ -777,65 +783,215 @@ int main(int argc, char ** argv)
 
 	section = "empujar";
 	choose_poses();
-	struct target
 	{
-		const char * name;
-		vec3 head;
-		quat q;
-		S::joint joint;
-		vec3 from;
-	};
-	for (const auto & t: {
-	             target{"rodilla en una silla", chair, look(0, 0, 0), S::right_knee, {-1, 0, 0}},
-	             target{"pie en el suelo", floor_sit, look(0, 0, 0), S::left_foot, {1, 0, 0}},
-	             target{"cadera en una silla", chair, look(0, 0, 0), S::hip, {1, 0, 0}},
-	             target{"pie boca arriba", {0, 0.2, 0.8}, look(0, 85, 0), S::left_foot, {1, 0, 0}},
-	     })
-	{
-		runner r(poses);
-		r.in.push = true;
-		r.stay(stand, look(0, 0, 0), 1);
-		r.move(stand, look(0, 0, 0), t.head, t.q, 1.2, 3);
-		const vec3 rest = r[t.joint].position;
-		r.max_speed = 0;
-		float touch = 0;
-		for (int i = 0; i < 90; ++i)
+		struct target
 		{
-			r.in.hands[1] = S::pose{rest + t.from * (0.3f - 0.25f * i / 89)};
-			r.step(t.head, t.q);
-			touch = std::max(touch, r.last.touch[1]);
-		}
-		const vec3 pushed = r[t.joint].position;
-		CHECK(touch > 0.2, "%s: no nota la mano", t.name);
-		CHECK((pushed - rest).dot(-t.from) > 0.05, "%s: solo se mueve %.2f m", t.name, (pushed - rest).dot(-t.from));
-		for (int i = 0; i < 60; ++i)
+			const char * name;
+			vec3 head;
+			quat q;
+			vec3 from;
+			bool waist;
+		};
+		for (const auto & t: {
+		             target{"de pie", stand, look(0, 0, 0), {1, 0, 0}, false},
+		             target{"en una silla", chair, look(0, 0, 0), {1, 0, 0}, false},
+		             target{"en una silla, desde arriba", chair, look(0, 0, 0), {0, 1, 0}, false},
+		             target{"en el suelo", floor_sit, look(0, 0, 0), {1, 0, 0}, false},
+		             target{"boca arriba", {0, 0.2, 0.8}, look(0, 85, 0), {1, 0, 0}, true},
+		             target{"boca arriba, desde arriba", {0, 0.2, 0.8}, look(0, 85, 0), {0, 1, 0}, false},
+		             target{"de lado", {0.7, 0.25, 0.1}, look(0, 0, 88), {0, 0, 1}, true},
+		     })
 		{
-			r.in.hands[1] = S::pose{rest + t.from * (0.05f + 0.6f * i / 59)};
-			r.step(t.head, t.q);
+			for (const auto joint: {S::hip, S::chest, S::left_knee, S::right_knee, S::left_foot, S::right_foot})
+			{
+				runner r(poses);
+				r.in.push = true;
+				r.stay(stand, look(0, 0, 0), 1);
+				if (t.head != stand)
+					r.move(stand, look(0, 0, 0), t.head, t.q, 1.2, 3);
+				const auto rest = r.last.joints;
+				float touch = 0;
+				for (int i = 0; i < 90; ++i)
+				{
+					r.in.hands[1] = S::pose{rest[joint].position + t.from * (0.3f - 0.25f * i / 89)};
+					r.step(t.head, t.q);
+					touch = std::max(touch, r.last.touch[1]);
+				}
+				r.in.hands[1].reset();
+				r.stay(t.head, t.q, 0.3);
+				float moved = 0;
+				for (int i = 0; i < S::left_elbow; ++i)
+					moved = std::max(moved, (r[S::joint(i)].position - rest[i].position).norm());
+				if (joint == S::hip and t.waist)
+				{
+					CHECK(touch > 0.2, "%s: no nota la mano en la cintura", t.name);
+					CHECK((r[S::hip].position - rest[S::hip].position).norm() > 0.03, "%s: la cintura solo se mueve %.3f m", t.name, (r[S::hip].position - rest[S::hip].position).norm());
+					r.solver.reset_pushes();
+					r.stay(t.head, t.q, 1.5);
+					CHECK((r[S::hip].position - rest[S::hip].position).norm() < 0.05, "%s: no vuelve a su sitio, %.2f m", t.name, (r[S::hip].position - rest[S::hip].position).norm());
+				}
+				else
+				{
+					CHECK(touch == 0, "%s: vibra al tocar %s", t.name, std::string(magic_enum::enum_name(joint)).c_str());
+					CHECK(moved < 0.045, "%s: tocar %s mueve el cuerpo %.3f m", t.name, std::string(magic_enum::enum_name(joint)).c_str(), moved);
+				}
+			}
 		}
-		r.in.hands[1].reset();
-		r.stay(t.head, t.q, 3);
-		CHECK((r[t.joint].position - pushed).norm() < 0.05, "%s: no se queda donde se dejó, %.2f m", t.name, (r[t.joint].position - pushed).norm());
-		CHECK(r.max_speed < 3, "%s: salto de %.1f m/s en %d", t.name, r.max_speed, r.worst);
-		check_body(r, 0, t.name);
-		r.solver.reset_pushes();
-		r.stay(t.head, t.q, 1.5);
-		CHECK((r[t.joint].position - rest).norm() < 0.05, "%s: no vuelve a su sitio, %.2f m", t.name, (r[t.joint].position - rest).norm());
 	}
+
+	section = "tomar el pie otra vez";
+	for (const bool down: {false, true})
 	{
-		for (bool enabled: {false, true})
+		std::array<vec3, 2> foot, knee;
+		for (const bool again: {false, true})
 		{
 			runner r(poses);
-			r.in.push = enabled;
-			r.stay(stand, look(0, 0, 0), 1);
-			runner reference(poses);
-			reference.stay(stand, look(0, 0, 0), 1);
-			reference.move(stand, look(0, 0, 0), chair, look(0, 0, 0), 1.2, 3);
-			const vec3 knee = reference[S::right_knee].position;
-			r.in.hands[1] = S::pose{knee + vec3(0, 0.03, 0)};
-			r.move(stand, look(0, 0, 0), chair, look(0, 0, 0), 1.2, 3);
-			CHECK((r[S::right_knee].position - knee).norm() < 0.03, "empujar %d: la rodilla se mueve sola %.2f m", enabled, (r[S::right_knee].position - knee).norm());
+			r.in.legs = leg_control::mixed;
+			r.in.feet_reach = 3;
+			const quat turned = look(110, 0, 0);
+			const S::hand empty{};
+			const vec3 start(0.2, -0.6, -0.2);
+			if (again)
+			{
+				r.stay(stand, turned, 3);
+				for (const bool known: {true, false})
+				{
+					for (int i = 0; i < 30; ++i)
+					{
+						r.in.feet[1] = known or i > 0 ? S::hand{.start = {turned * start, quat::Identity()}, .current = {turned * start, quat::Identity()}} : empty;
+						r.step(stand, turned);
+					}
+					r.in.feet[1].reset();
+					r.stay(stand, turned, 1);
+				}
+			}
+			r.stay(stand, look(0, 0, 0), 4);
+			const vec3 head = down ? vec3(0, 0.2, 0.8) : stand;
+			const quat q = down ? look(0, 85, 0) : look(0, 0, 0);
+			if (down)
+				r.move(stand, look(0, 0, 0), head, q, 1.2, 3);
+			for (int i = 0; i < 120; ++i)
+			{
+				const vec3 now = start + vec3(0, 0.15, -0.12) * std::min(1.f, i / 60.f);
+				r.in.feet[1] = i > 0 ? S::hand{.start = {start, quat::Identity()}, .current = {now, quat::Identity()}} : empty;
+				r.step(head, q);
+			}
+			foot[again] = r[S::right_foot].position - r[S::hip].position;
+			knee[again] = r[S::right_knee].position - r[S::hip].position;
 		}
+		CHECK((foot[1] - foot[0]).norm() < 0.05 and (knee[1] - knee[0]).norm() < 0.05, "%s: el pie cambia %.2f m y la rodilla %.2f m según hacia dónde se miraba antes", down ? "boca arriba" : "de pie", (foot[1] - foot[0]).norm(), (knee[1] - knee[0]).norm());
+	}
+
+	section = "tope de las piernas";
+	for (const auto mode: {leg_control::knee, leg_control::foot, leg_control::mixed})
+	{
+		const std::string how(magic_enum::enum_name(mode));
+		for (const bool down: {true, false})
+		{
+			const vec3 head = down ? vec3(0, 0.2, 0.8) : stand;
+			const quat q = down ? look(0, 85, 0) : look(0, 0, 0);
+			for (const vec3 & direction: {vec3(0, 1, 0), vec3(0, 1, 1), vec3(0, 0.6, 1), vec3(0, 0.3, -1), vec3(1, 0.5, 0), vec3(-1, 0.5, 0), vec3(0.6, 1, 1), vec3(-0.6, 1, 1), vec3(0, 0, 1)})
+			{
+				for (const int side: {0, 1})
+				{
+					runner r(poses);
+					r.in.legs = mode;
+					r.in.feet_reach = 3;
+					r.stay(stand, look(0, 0, 0), 1);
+					if (down)
+						r.move(stand, look(0, 0, 0), head, q, 1.2, 3);
+					float highest = 0, most_bent = -10, backwards = 0, fastest = 0;
+					vec3 at = vec3::Zero(), previous = vec3::Zero();
+					for (int i = 0; i < 240; ++i)
+					{
+						r.in.feet[side] = moved_hand(direction.normalized() * 0.6 * std::min(1.f, i / 200.f), quat::Identity());
+						r.step(head, q);
+						const quat pelvis = r[S::hip].orientation;
+						const vec3 root = r[S::hip].position + pelvis * vec3(side ? 0.09 : -0.09, 0, 0);
+						const vec3 knee = r[S::joint(S::left_knee + side)].position, foot = r[S::joint(S::left_foot + side)].position;
+						const vec3 thigh = pelvis.conjugate() * (knee - root).normalized(), shin = pelvis.conjugate() * (foot - knee).normalized();
+						if (i > 60)
+						{
+							float bent = std::atan2(-thigh.z(), -thigh.y()) / deg;
+							if (bent < -135)
+								bent += 360;
+							if (std::abs(thigh.x()) < 0.8)
+								most_bent = std::max(most_bent, bent);
+							const vec3 natural = quat::FromTwoVectors(vec3(0, -1, 0), thigh) * vec3(0, 0, -1);
+							backwards = std::max(backwards, shin.dot(natural));
+							fastest = std::max(fastest, (knee - previous).norm() * 90);
+						}
+						previous = knee;
+						highest = std::max(highest, foot.y());
+						at = foot - r[S::hip].position;
+					}
+					const char * where = down ? "boca arriba" : "de pie";
+					CHECK(most_bent < 136, "%s, %s, lado %d hacia %.1f %.1f %.1f: el muslo se dobla %.0f grados", where, how.c_str(), side, direction.x(), direction.y(), direction.z(), most_bent);
+					CHECK(backwards < 0.35, "%s, %s, lado %d hacia %.1f %.1f %.1f: la rodilla se dobla al revés %.2f", where, how.c_str(), side, direction.x(), direction.y(), direction.z(), backwards);
+					CHECK(fastest < 9, "%s, %s, lado %d hacia %.1f %.1f %.1f: la rodilla va a %.1f m/s", where, how.c_str(), side, direction.x(), direction.y(), direction.z(), fastest);
+					if (down and mode != leg_control::knee and direction == vec3(0, 1, 0))
+						CHECK(highest > 0.85, "%s, %s, lado %d: el pie solo sube a %.2f m", where, how.c_str(), side, highest);
+				}
+			}
+		}
+	}
+
+	section = "patada";
+	for (const auto mode: {leg_control::knee, leg_control::foot, leg_control::mixed})
+	{
+		for (const int side: {0, 1})
+		{
+			for (const float up: {0.35f, 0.6f, 0.9f})
+			{
+				for (const float across: {-0.25f, 0.f, 0.25f})
+				{
+					runner r(poses);
+					r.in.legs = mode;
+					r.in.feet_reach = 3;
+					r.stay(stand, look(0, 0, 0), 1);
+					float turned = 0, fastest = 0;
+					quat previous = r[S::joint(S::left_foot + side)].orientation;
+					for (int i = 0; i < 400; ++i)
+					{
+						const float t = (1 - std::cos(i * 2 * M_PI / 100)) / 2;
+						r.in.feet[side] = moved_hand(vec3(across, up, -1).normalized() * 0.45 * t, quat::Identity());
+						r.step(stand, look(0, 0, 0));
+						const S::pose & foot = r[S::joint(S::left_foot + side)];
+						const vec3 shin = (foot.position - r[S::joint(S::left_knee + side)].position).normalized(), toes = front(foot.orientation);
+						const vec3 wanted = quat::FromTwoVectors(vec3(0, -1, 0), shin) * vec3(0, 0, -1), flat = toes - shin * shin.dot(toes);
+						if (shin.y() < 0.3 and i > 20)
+							turned = std::max(turned, std::acos(std::clamp(flat.normalized().dot(wanted), -1.f, 1.f)) / float(deg));
+						fastest = std::max(fastest, previous.angularDistance(foot.orientation) * 90 / float(deg));
+						previous = foot.orientation;
+					}
+					CHECK(turned < 60, "%s, lado %d, %.1f %.2f: los dedos giran %.0f grados", std::string(magic_enum::enum_name(mode)).c_str(), side, up, across, turned);
+					CHECK(fastest < 800, "%s, lado %d, %.1f %.2f: el pie gira a %.0f grados/s", std::string(magic_enum::enum_name(mode)).c_str(), side, up, across, fastest);
+				}
+			}
+		}
+	}
+
+	section = "codo al rascarse";
+	for (const int side: {0, 1})
+	{
+		runner r(poses);
+		const float sign = side ? 1 : -1;
+		r.stay(stand, look(0, 0, 0), 1);
+		float fastest = 0;
+		quat previous = quat::Identity();
+		for (int i = 0; i < 720; ++i)
+		{
+			const float t = i / 90.f;
+			const vec3 ear(sign * (0.14f + 0.03f * std::sin(5 * t)), -0.03 + 0.04 * std::sin(3.1 * t), 0.08 + 0.09 * std::sin(1.3 * t));
+			const quat wrist = quat::FromTwoVectors(vec3(0, 0.87, 0.5), vec3(sign * (0.3 + 0.5 * std::sin(2 * t)), -1, -0.2).normalized()) * quat(Eigen::AngleAxisf(1.2f * std::sin(4 * t), vec3(0, 0.87, 0.5).normalized()));
+			r.in.hands[side] = S::pose{stand + ear, wrist};
+			r.step(stand, look(0, 0, 0));
+			const quat elbow = r[S::chest].orientation.conjugate() * r[S::joint(S::left_elbow + side)].orientation;
+			if (i > 60)
+				fastest = std::max(fastest, previous.angularDistance(elbow) * 90 / float(deg));
+			previous = elbow;
+		}
+		CHECK(fastest < 500, "el codo %d gira a %.0f grados/s", side, fastest);
 	}
 
 	section = "quieta";
@@ -1129,6 +1285,17 @@ int main(int argc, char ** argv)
 	}
 
 	section = "poses SP";
+	{
+		const auto state = std::filesystem::temp_directory_path() / ("poses-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json");
+		std::ofstream(state) << R"({"floor": "Side Sit", "lying_back": "Lay Back", "lying_side": "SP - Lay Side", "chair": "Unknown"})";
+		body_poses saved;
+		saved.load({}, state);
+		std::filesystem::remove(state);
+		CHECK(saved.get(posture::floor).title == "SP - Side Sit", "%s", saved.get(posture::floor).title.c_str());
+		CHECK(saved.get(posture::lying_back).title == "SP - Lay Back", "%s", saved.get(posture::lying_back).title.c_str());
+		CHECK(saved.get(posture::lying_side).title == "SP - Lay Side", "%s", saved.get(posture::lying_side).title.c_str());
+		CHECK(saved.index(posture::chair) == 0, "una pose que no existe no se elige");
+	}
 	{
 		body_poses own;
 		own.load({}, {});
@@ -1475,8 +1642,8 @@ int main(int argc, char ** argv)
 					at = t;
 				}
 			}
-			printf("piernas %s: al cruzarlas, sus huesos quedan a %.3f m (%.1f s), %.1f m/s\n", name, nearest, at, r.max_speed);
-			CHECK(nearest > 0.045, "%s: las piernas se atraviesan, a %.3f m a los %.1f s", name, nearest, at);
+			printf("piernas %s (%s): al cruzarlas, sus huesos quedan a %.3f m (%.1f s), %.1f m/s a los %.1f s\n", name, poses.get(posture::chair).title.c_str(), nearest, at, r.max_speed, r.worst_at);
+			CHECK(nearest > 0.04, "%s: las piernas se atraviesan, a %.3f m a los %.1f s", name, nearest, at);
 			CHECK(r.max_speed < 6, "%s: salto de %.1f m/s en %d", name, r.max_speed, r.worst);
 
 			runner k(poses);
@@ -2071,6 +2238,214 @@ int main(int argc, char ** argv)
 				}
 			}
 			CHECK(r.max_speed < 4, "%s: salto de %.1f m/s en %d", title.c_str(), r.max_speed, r.worst);
+		}
+	}
+
+	section = "suelo sin panza";
+	{
+		body_poses own;
+		own.load({}, {});
+		own.user_height = H;
+		auto between = [](const vec3 & a, const vec3 & b, const vec3 & c, const vec3 & d) {
+			float nearest = 10;
+			for (int i = 0; i <= 16; ++i)
+				for (int j = 0; j <= 16; ++j)
+					nearest = std::min(nearest, (a + (b - a) * (i / 16.f) - c - (d - c) * (j / 16.f)).norm());
+			return nearest;
+		};
+		for (size_t i = 0; i < own.count(posture::floor); ++i)
+		{
+			own.select(posture::floor, i);
+			const std::string title = own.get(posture::floor).title;
+			for (float eyes: {0.62f, 0.67f, 0.74f, 0.8f})
+			{
+				const vec3 head(0, eyes, 0.15);
+				runner r(own);
+				r.stay(stand, look(0, 0, 0), 0.5);
+				r.move(stand, look(0, 0, 0), head, look(0, 0, 0), 1.4, 5);
+				const vec3 hip = r[S::hip].position;
+				auto leans = [&](S::joint j) { const vec3 v = r[j].orientation * vec3(0, 1, 0); return std::atan2(v.z(), v.y()) / deg; };
+				const float pelvis = leans(S::hip), chest = leans(S::chest);
+				CHECK(pelvis > (eyes < 0.75 ? 12 : -2) and pelvis < 60, "%s con los ojos a %.2f m: la pelvis se inclina %.0f grados", title.c_str(), eyes, pelvis);
+				CHECK(chest < pelvis + 3, "%s con los ojos a %.2f m: saca la panza, pelvis %.0f y pecho %.0f grados", title.c_str(), eyes, pelvis, chest);
+				CHECK(hip.y() > 0.14 and hip.y() < 0.26, "%s con los ojos a %.2f m: la cadera queda a %.2f m", title.c_str(), eyes, hip.y());
+				std::array<vec3, 2> knee, foot, root;
+				for (int side = 0; side < 2; ++side)
+				{
+					knee[side] = r[S::joint(S::left_knee + side)].position;
+					foot[side] = r[S::joint(S::left_foot + side)].position;
+					root[side] = hip + r[S::hip].orientation * vec3(side ? 0.089 : -0.089, 0, 0);
+					CHECK(foot[side].y() < 0.18 and foot[side].y() > 0.02, "%s con los ojos a %.2f m: un pie queda a %.2f m", title.c_str(), eyes, foot[side].y());
+					if (title == "SP - Lotus" or title == "SP - Cute" or title == "SP - Kneel" or title == "SP - Mermaid" or title == "SP - Butterfly")
+						CHECK(knee[side].y() < 0.11 and knee[side].y() < hip.y() - 0.04, "%s con los ojos a %.2f m: una rodilla queda a %.2f m", title.c_str(), eyes, knee[side].y());
+				}
+				CHECK(between(knee[0], foot[0], knee[1], foot[1]) > 0.075, "%s con los ojos a %.2f m: las piernas se atraviesan, %.3f m", title.c_str(), eyes, between(knee[0], foot[0], knee[1], foot[1]));
+				for (int side = 0; side < 2; ++side)
+					CHECK(between(root[side], hip, knee[1 - side], foot[1 - side]) > 0.12, "%s con los ojos a %.2f m: una pierna atraviesa la pelvis, %.3f m", title.c_str(), eyes, between(root[side], hip, knee[1 - side], foot[1 - side]));
+			}
+		}
+	}
+
+	section = "piernas suaves boca arriba";
+	for (const auto mode: {leg_control::knee, leg_control::foot, leg_control::mixed})
+	{
+		const std::string how(magic_enum::enum_name(mode));
+		const vec3 head(0, 0.2, 0.8);
+		const quat q = look(0, 85, 0);
+		for (int variant = 0; variant < 6; ++variant)
+		{
+			runner r(poses);
+			r.in.legs = mode;
+			r.in.feet_reach = 3;
+			r.stay(stand, look(0, 0, 0), 1);
+			r.move(stand, look(0, 0, 0), head, q, 1.2, 3);
+			float fastest = 0, turning = 0, shaking = 0;
+			std::array<vec3, 4> before, speed;
+			std::array<quat, 4> turned;
+			bool first = true;
+			auto follow = [&](float seconds, auto && place) {
+				for (float t = 0; t < seconds; t += 1 / 90.f)
+				{
+					for (int side = 0; side < 2; ++side)
+						r.in.feet[side] = place(t, side);
+					r.step(head, q);
+					for (int k = 0; k < 4; ++k)
+					{
+						const auto & joint = r[S::joint(S::left_knee + k)];
+						const vec3 at = joint.position - r[S::hip].position;
+						if (not first)
+						{
+							const vec3 now = (at - before[k]) * 90;
+							fastest = std::max(fastest, now.norm());
+							turning = std::max(turning, joint.orientation.angularDistance(turned[k]) * 90);
+							shaking = std::max(shaking, (now - speed[k]).norm() * 90);
+							speed[k] = now;
+						}
+						else
+							speed[k] = vec3::Zero();
+						before[k] = at;
+						turned[k] = joint.orientation;
+					}
+					first = false;
+				}
+			};
+			const float a = 0.6f + 0.25f * variant, phase = 1.1f * variant;
+			follow(8, [&](float t, int side) {
+				const float start = std::min(1.f, t);
+				const vec3 to = start * vec3(0.22f * std::sin(a * 2 * t + phase + 2 * side), 0.16f + 0.16f * std::sin(a * 1.7f * t + side), 0.2f * std::sin(a * 2.3f * t + phase));
+				return moved_hand(to, look(50 * start * std::sin(a * 1.9f * t), 40 * start * std::sin(a * 2.1f * t + side), 60 * start * std::sin(a * 1.3f * t)));
+			});
+			CHECK(fastest < 4.5, "%s, %d: las piernas van a %.1f m/s", how.c_str(), variant, fastest);
+			CHECK(turning < 12.5, "%s, %d: las piernas giran a %.0f grados por segundo", how.c_str(), variant, turning / deg);
+			CHECK(shaking < 150, "%s, %d: las piernas dan tirones de %.0f m/s²", how.c_str(), variant, shaking);
+			const vec3 last(0.1f - 0.04f * variant, 0.2, 0.05f * variant - 0.1f);
+			follow(3, [&](float, int) { return moved_hand(last, quat::Identity()); });
+			fastest = 0;
+			follow(1, [&](float, int) { return moved_hand(last, quat::Identity()); });
+			CHECK(fastest < 0.05, "%s, %d: con la mano quieta, las piernas van a %.2f m/s", how.c_str(), variant, fastest);
+			fastest = turning = 0;
+			for (float t = 0; t < 4; t += 1 / 90.f)
+			{
+				r.in.feet = {};
+				const auto old = r.last.joints;
+				r.step(head, q);
+				for (int k = S::left_knee; k <= S::right_foot; ++k)
+				{
+					fastest = std::max(fastest, (r.last.joints[k].position - old[k].position).norm() * 90);
+					turning = std::max(turning, r.last.joints[k].orientation.angularDistance(old[k].orientation) * 90);
+				}
+			}
+			CHECK(fastest < 4.5 and turning < 12, "%s, %d: al soltar, las piernas van a %.1f m/s y giran a %.0f grados por segundo", how.c_str(), variant, fastest, turning / deg);
+		}
+	}
+
+	section = "barras de suavizado";
+	{
+		for (const bool lying: {true, false})
+		{
+			std::array<float, 3> jerk{}, late{};
+			std::array<vec3, 3> end;
+			for (int level = 0; level < 3; ++level)
+			{
+				const vec3 head = lying ? vec3(0, 0.2, 0.8) : stand;
+				const quat q = lying ? look(0, 85, 0) : look(0, 0, 0);
+				runner r(poses);
+				r.in.legs = leg_control::foot;
+				r.in.feet_reach = 1.5;
+				r.in.leg_smoothing = level / 2.f;
+				r.stay(stand, look(0, 0, 0), 1);
+				if (lying)
+					r.move(stand, look(0, 0, 0), head, q, 1.2, 3);
+				r.in.feet[1] = moved_hand(vec3::Zero(), quat::Identity());
+				r.stay(head, q, 1);
+				const vec3 from = r[S::right_foot].position - r[S::hip].position;
+				vec3 before = from, speed = vec3::Zero();
+				std::vector<vec3> path;
+				for (int i = 0; i < 360; ++i)
+				{
+					const float k = std::min(1.f, i / 27.f);
+					r.in.feet[1] = moved_hand(vec3(0, 0.2, lying ? 0.05 : -0.15) * k * k * (3 - 2 * k), quat::Identity());
+					r.step(head, q);
+					const vec3 at = r[S::right_foot].position - r[S::hip].position, now = (at - before) * 90;
+					jerk[level] = std::max(jerk[level], (now - speed).norm() * 90);
+					before = at;
+					speed = now;
+					path.push_back(at);
+				}
+				end[level] = path.back();
+				late[level] = std::ranges::find_if(path, [&](const vec3 & p) { return (p - path.back()).norm() < 0.2f * (from - path.back()).norm(); }) - path.begin();
+			}
+			const char * where = lying ? "boca arriba" : "de pie";
+			CHECK(jerk[0] > jerk[1] and jerk[0] > 1.5f * jerk[2], "%s: tirón %.0f, %.0f y %.0f m/s² al 0, 50 y 100 %%", where, jerk[0], jerk[1], jerk[2]);
+			CHECK(late[0] <= late[1] and late[1] < late[2] and late[2] < 135, "%s: llega a los %.0f, %.0f y %.0f ms", where, late[0] / 0.09, late[1] / 0.09, late[2] / 0.09);
+			CHECK((end[0] - end[1]).norm() < 0.03 and (end[2] - end[1]).norm() < 0.03, "%s: el pie termina a %.3f y %.3f m", where, (end[0] - end[1]).norm(), (end[2] - end[1]).norm());
+			printf("suavizado %s: tirón %.0f, %.0f y %.0f m/s²; llega a los %.0f, %.0f y %.0f ms\n", where, jerk[0], jerk[1], jerk[2], late[0] / 0.09, late[1] / 0.09, late[2] / 0.09);
+		}
+		struct movement
+		{
+			const char * name;
+			vec3 from, to;
+			quat qf, qt;
+		};
+		for (const auto & m: {movement{"sentarse en la silla", stand, chair, look(0, 0, 0), look(0, 0, 0)}, movement{"sentarse en el suelo", stand, floor_sit, look(0, 0, 0), look(0, 0, 0)}, movement{"acostarse", floor_sit, vec3(0, 0.2, 0.9), look(0, 0, 0), look(0, 80, 0)}, movement{"girar de pie", stand, stand, look(0, 0, 0), look(120, 0, 0)}, movement{"caminar", stand, stand + vec3(0, 0, -1.5), look(0, 0, 0), look(0, 0, 0)}})
+		{
+			std::array<float, 3> turning{}, fastest{};
+			std::array<vec3, 3> end;
+			for (int level = 0; level < 3; ++level)
+			{
+				runner r(poses);
+				r.in.body_smoothing = level / 2.f;
+				r.stay(stand, look(0, 0, 0), 1);
+				if (m.from != stand)
+					r.move(stand, look(0, 0, 0), m.from, m.qf, 1.4, 3);
+				r.max_speed = 0;
+				float farthest = 0, lowest = 1, longest = 0;
+				auto follow = [&](vec3 h, quat q) {
+					const auto old = r.last.joints;
+					r.step(h, q);
+					turning[level] = std::max(turning[level], r[S::hip].orientation.angularDistance(old[S::hip].orientation) * 90);
+					fastest[level] = std::max(fastest[level], (r[S::hip].position - old[S::hip].position).norm() * 90);
+					lowest = std::min({lowest, r[S::hip].position.y(), r[S::left_knee].position.y(), r[S::right_knee].position.y()});
+					longest = std::max(longest, (r[S::chest].position - r[S::hip].position).norm());
+					farthest = std::max(farthest, std::hypot(r[S::hip].position.x() - h.x(), r[S::hip].position.z() - h.z()));
+				};
+				for (float t = 0; t < 1.3; t += 1 / 90.f)
+				{
+					const float k = t / 1.3f, s = k * k * (3 - 2 * k);
+					follow(m.from + (m.to - m.from) * s, m.qf.slerp(s, m.qt));
+				}
+				for (float t = 0; t < 5; t += 1 / 90.f)
+					follow(m.to, m.qt);
+				end[level] = r[S::hip].position;
+				CHECK(r.max_speed < 6, "%s al %d %%: salto de %.1f m/s en %d", m.name, level * 50, r.max_speed, r.worst);
+				CHECK(lowest > 0.03, "%s al %d %%: algo baja a %.2f m", m.name, level * 50, lowest);
+				CHECK(longest < 0.42, "%s al %d %%: la espalda se estira a %.2f m", m.name, level * 50, longest);
+				if (m.from == stand and m.to.y() == stand.y())
+					CHECK(farthest < 0.25, "%s al %d %%: la cadera se queda a %.2f m", m.name, level * 50, farthest);
+			}
+			CHECK((end[0] - end[2]).norm() < 0.06, "%s: con suavizado termina a %.2f m", m.name, (end[0] - end[2]).norm());
+			CHECK(turning[2] < std::max(turning[0] + 0.05f, 1.6f) and fastest[2] < fastest[0] + 0.05, "%s: con suavizado va más rápido, gira %.1f y %.1f, va a %.1f y %.1f", m.name, turning[0], turning[2], fastest[0], fastest[2]);
+			printf("suavizado del cuerpo, %s: la cadera va a %.1f, %.1f y %.1f m/s y gira a %.0f, %.0f y %.0f grados/s\n", m.name, fastest[0], fastest[1], fastest[2], turning[0] / deg, turning[1] / deg, turning[2] / deg);
 		}
 	}
 

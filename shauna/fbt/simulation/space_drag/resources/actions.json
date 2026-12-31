@@ -19,12 +19,27 @@
 	],
 	"actions": [
 		{
-			"name": "/actions/main/in/drag",
+			"name": "/actions/main/in/trigger",
+			"requirement": "suggested",
+			"type": "vector1"
+		},
+		{
+			"name": "/actions/main/in/grip",
+			"requirement": "suggested",
+			"type": "vector1"
+		},
+		{
+			"name": "/actions/main/in/stick",
 			"requirement": "suggested",
 			"type": "boolean"
 		},
 		{
-			"name": "/actions/main/in/reset",
+			"name": "/actions/main/in/a",
+			"requirement": "suggested",
+			"type": "boolean"
+		},
+		{
+			"name": "/actions/main/in/b",
 			"requirement": "suggested",
 			"type": "boolean"
 		},
@@ -43,16 +58,22 @@
 	"localization": [
 		{
 			"language_tag": "en_US",
-			"/actions/main": "Space drag",
-			"/actions/main/in/drag": "Hold to drag the space",
-			"/actions/main/in/reset": "Put the space back",
+			"/actions/main": "FBT Simulation",
+			"/actions/main/in/trigger": "Trigger",
+			"/actions/main/in/grip": "Grip",
+			"/actions/main/in/stick": "Stick click",
+			"/actions/main/in/a": "A or X",
+			"/actions/main/in/b": "B or Y",
 			"/actions/main/out/haptic": "Vibration"
 		},
 		{
 			"language_tag": "es_ES",
-			"/actions/main": "Space drag",
-			"/actions/main/in/drag": "Mantener para arrastrar el espacio",
-			"/actions/main/in/reset": "Dejar el espacio en su sitio",
+			"/actions/main": "FBT Simulation",
+			"/actions/main/in/trigger": "Gatillo",
+			"/actions/main/in/grip": "Agarre",
+			"/actions/main/in/stick": "Clic del stick",
+			"/actions/main/in/a": "A o X",
+			"/actions/main/in/b": "B o Y",
 			"/actions/main/out/haptic": "Vibración"
 		}
 	]

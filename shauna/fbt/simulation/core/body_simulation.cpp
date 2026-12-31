@@ -327,7 +327,7 @@ void body_simulation::record(bool enabled)
 		recorder.end();
 		return;
 	}
-	std::string text = "height " + std::to_string(solver.height()) + " hip_motion " + std::to_string(current.hip_motion) + " feet_reach " + std::to_string(current.feet_reach) + " legs " + std::to_string(int(current.legs)) + " twerk " + std::to_string(current.twerk) + " push " + std::to_string(current.push_body) + " all_fours " + std::to_string(current.detect_all_fours) + " lying_front " + std::to_string(current.detect_lying_front) + " leg_stretch " + std::to_string(current.leg_stretch);
+	std::string text = "height " + std::to_string(solver.height()) + " hip_motion " + std::to_string(current.hip_motion) + " feet_reach " + std::to_string(current.feet_reach) + " legs " + std::to_string(int(current.legs)) + " twerk " + std::to_string(current.twerk) + " push " + std::to_string(current.push_body) + " all_fours " + std::to_string(current.detect_all_fours) + " lying_front " + std::to_string(current.detect_lying_front) + " leg_stretch " + std::to_string(current.leg_stretch) + " body_smoothing " + std::to_string(current.body_smoothing) + " leg_smoothing " + std::to_string(current.leg_smoothing);
 	using enum body_posture;
 	for (auto posture: {chair, body_posture::floor, lying_back, lying_front, lying_side, all_fours})
 		text += " | " + poses.get(posture).title;
@@ -381,6 +381,8 @@ std::optional<body_simulation::output> body_simulation::update(const input & fra
 	        .detect_all_fours = current.detect_all_fours,
 	        .detect_lying_front = current.detect_lying_front,
 	        .leg_stretch = uses_custom_pose() ? 0 : current.leg_stretch,
+	        .body_smoothing = current.body_smoothing,
+	        .leg_smoothing = current.leg_smoothing,
 	};
 	for (int side = 0; side < 2; ++side)
 	{

@@ -2,6 +2,7 @@ export const POSTURES = ['chair', 'floor', 'lying_back', 'lying_front', 'lying_s
 export const MAX_FRAMES = 24;
 export const MAX_MESSAGE = 2000;
 export const PREFIX = 'FBT1-';
+export const LOW_SEAT = 0.066;
 
 const MOTIONS = ['none', 'swing', 'kick'];
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -40,6 +41,12 @@ export const finish = pose => {
 	const frames = pose.frames;
 	if (!POSTURES.includes(pose.posture) || !Array.isArray(frames) || !frames.length) wrong('not_pose');
 	if (frames.length > MAX_FRAMES) wrong('too_long');
+	const seated = pose.posture === 'floor' && frames.some(frame => frame.height > 0);
+	const heightOf = x => {
+		if (pose.posture === 'all_fours') return clamp(x, 0.13, 0.34);
+		if (!seated) return 0;
+		return x > 0 ? clamp(x, 0.05, 0.25) : LOW_SEAT;
+	};
 	return {
 		title: clean(pose.title, MAX_TITLE) || 'FBT',
 		author: clean(pose.author, MAX_AUTHOR),
@@ -50,7 +57,7 @@ export const finish = pose => {
 			return {
 				duration: frames.length === 1 ? 0 : clamp(Number.isFinite(frame.duration) ? frame.duration : 0.8, 0.1, 20),
 				hip: clamp(frame.hip, -1, 1),
-				height: pose.posture === 'all_fours' ? clamp(frame.height, 0.13, 0.34) : 0,
+				height: heightOf(frame.height),
 				feet: frame.feet.map(foot => {
 					const length = Math.hypot(...foot.rotation);
 					if (![...foot.position, ...foot.knee].every(x => Number.isFinite(x) && Math.abs(x) <= 3) || !(length >= 0.5)) wrong('not_possible');

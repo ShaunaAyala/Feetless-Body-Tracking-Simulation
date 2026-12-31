@@ -7,9 +7,11 @@
 #include <fstream>
 #include <glm/glm.hpp>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifdef _WIN32
+#include <windows.h>
 #define SHAUNA_FBT_SIMULATION_EXPORT extern "C" __declspec(dllexport)
 #else
 #define SHAUNA_FBT_SIMULATION_EXPORT extern "C" __attribute__((visibility("default")))
@@ -18,12 +20,16 @@
 namespace
 {
 constexpr vr::TrackedDeviceIndex_t controller = 5;
-constexpr vr::VRInputValueHandle_t right_stick = 77, left_stick = 78;
+constexpr vr::TrackedDeviceIndex_t own_tracker = 7;
+constexpr vr::VRInputValueHandle_t left_hand = 77, right_hand = 78;
 enum action : vr::VRActionHandle_t
 {
 	nothing,
-	drag,
-	reset,
+	trigger,
+	grip,
+	stick,
+	button_a,
+	button_b,
 	haptic
 };
 
@@ -133,6 +139,17 @@ struct system : stand_in::system
 		return property == vr::Prop_CurrentUniverseId_Uint64 ? universe : 0;
 	}
 
+	vr::ETrackedDeviceClass GetTrackedDeviceClass(vr::TrackedDeviceIndex_t i) override
+	{
+		return i == own_tracker or i == own_tracker - 1 ? vr::TrackedDeviceClass_GenericTracker : vr::TrackedDeviceClass_Invalid;
+	}
+	uint32_t GetStringTrackedDeviceProperty(vr::TrackedDeviceIndex_t i, vr::ETrackedDeviceProperty property, char * value, uint32_t size, vr::ETrackedPropertyError *) override
+	{
+		const std::string text = property != vr::Prop_SerialNumber_String ? "" : i == own_tracker ? "shauna_fbt_simulation_waist" : "LHR-12345678";
+		std::strncpy(value, text.c_str(), size);
+		return uint32_t(text.size() + 1);
+	}
+
 	void GetDeviceToAbsoluteTrackingPose(vr::ETrackingUniverseOrigin origin, float, vr::TrackedDevicePose_t * poses, uint32_t count) override
 	{
 		std::memset(poses, 0, count * sizeof(*poses));
@@ -162,8 +179,22 @@ struct system : stand_in::system
 	}
 } headset;
 
+struct debug : stand_in::debug
+{
+	uint32_t DriverDebugRequest(vr::TrackedDeviceIndex_t i, const char * request, char * answer, uint32_t size) override
+	{
+		check(i == own_tracker, "habla con el driver");
+		std::ofstream(shauna::fbt::simulation::platform::data_directory() / "requests.txt", std::ios::app) << request << std::endl;
+		const auto text = "{\"feet\": " + std::string(request).substr(5) + "}";
+		std::strncpy(answer, text.c_str(), size);
+		return uint32_t(text.size() + 1);
+	}
+} console;
+
 struct inputs : stand_in::input
 {
+	bool from_file = false;
+	std::string pressed[2];
 	int frame = 0;
 	bool second_time = false;
 	bool dragging = false, resetting = false;
@@ -183,7 +214,7 @@ struct inputs : stand_in::input
 	vr::EVRInputError GetActionHandle(const char * name, vr::VRActionHandle_t * handle) override
 	{
 		*handle = nothing;
-		for (auto [i, text]: {std::pair{drag, "/actions/main/in/drag"}, std::pair{reset, "/actions/main/in/reset"}, std::pair{haptic, "/actions/main/out/haptic"}})
+		for (auto [i, text]: {std::pair{trigger, "/actions/main/in/trigger"}, std::pair{grip, "/actions/main/in/grip"}, std::pair{stick, "/actions/main/in/stick"}, std::pair{button_a, "/actions/main/in/a"}, std::pair{button_b, "/actions/main/in/b"}, std::pair{haptic, "/actions/main/out/haptic"}})
 		{
 			if (not std::strcmp(name, text))
 				*handle = i;
@@ -194,17 +225,44 @@ struct inputs : stand_in::input
 	{
 		if (count != 1 or size != sizeof(*sets) or sets->ulActionSet != 1)
 			return vr::VRInputError_InvalidParam;
+		if (from_file)
+		{
+			std::ifstream file(shauna::fbt::simulation::platform::data_directory() / "press.txt");
+			for (auto & i: pressed)
+				std::getline(file, i);
+			return vr::VRInputError_None;
+		}
 		step(++frame);
+		pressed[0] = resetting ? "S" : "";
+		pressed[1] = dragging ? "S" : "";
 		return vr::VRInputError_None;
 	}
-	vr::EVRInputError GetDigitalActionData(vr::VRActionHandle_t action, vr::InputDigitalActionData_t * data, uint32_t, vr::VRInputValueHandle_t) override
+	vr::EVRInputError GetInputSourceHandle(const char * path, vr::VRInputValueHandle_t * handle) override
 	{
-		*data = {.bActive = true, .activeOrigin = action == drag ? right_stick : left_stick, .bState = action == drag ? dragging : resetting};
+		*handle = std::strcmp(path, "/user/hand/left") ? right_hand : left_hand;
+		return vr::VRInputError_None;
+	}
+	bool down(vr::VRActionHandle_t action, vr::VRInputValueHandle_t hand) const
+	{
+		return pressed[hand == right_hand].find(" TGSAB"[action]) != std::string::npos;
+	}
+	vr::EVRInputError GetDigitalActionData(vr::VRActionHandle_t action, vr::InputDigitalActionData_t * data, uint32_t, vr::VRInputValueHandle_t hand) override
+	{
+		if (action < stick or action > button_b)
+			return vr::VRInputError_WrongType;
+		*data = {.bActive = true, .activeOrigin = hand, .bState = down(action, hand)};
+		return vr::VRInputError_None;
+	}
+	vr::EVRInputError GetAnalogActionData(vr::VRActionHandle_t action, vr::InputAnalogActionData_t * data, uint32_t, vr::VRInputValueHandle_t hand) override
+	{
+		if (action != trigger and action != grip)
+			return vr::VRInputError_WrongType;
+		*data = {.bActive = true, .activeOrigin = hand, .x = down(action, hand) ? 0.9f : 0.1f};
 		return vr::VRInputError_None;
 	}
 	vr::EVRInputError GetOriginTrackedDeviceInfo(vr::VRInputValueHandle_t origin, vr::InputOriginInfo_t * info, uint32_t) override
 	{
-		*info = {.devicePath = origin, .trackedDeviceIndex = origin == right_stick ? controller : vr::k_unTrackedDeviceIndexInvalid};
+		*info = {.devicePath = origin, .trackedDeviceIndex = origin == right_hand ? controller : vr::k_unTrackedDeviceIndexInvalid};
 		return vr::VRInputError_None;
 	}
 	vr::EVRInputError TriggerHapticVibrationAction(vr::VRActionHandle_t action, float, float, float, float, vr::VRInputValueHandle_t) override
@@ -323,6 +381,83 @@ struct inputs : stand_in::input
 	}
 } buttons;
 
+bool is_menu()
+{
+#ifdef _WIN32
+	wchar_t path[1024];
+	return std::wstring_view(path, GetModuleFileNameW(nullptr, path, 1024)).ends_with(L"menu.exe");
+#else
+	return std::filesystem::read_symlink("/proc/self/exe").string().ends_with("menu");
+#endif
+}
+
+struct overlay : stand_in::overlay
+{
+	static constexpr vr::VROverlayHandle_t menu = 11, icon = 12;
+	vr::HmdVector2_t size{};
+	uint32_t pictures = 0;
+	uint32_t last = 0;
+	size_t step = 0;
+	std::filesystem::path order = shauna::fbt::simulation::platform::data_directory() / "press-chest";
+
+	vr::EVROverlayError CreateDashboardOverlay(const char * key, const char * name, vr::VROverlayHandle_t * main, vr::VROverlayHandle_t * thumbnail) override
+	{
+		check(not std::strcmp(key, "shauna.fbt.simulation.menu") and not std::strcmp(name, "FBT Simulation"), "está en la barra de SteamVR");
+		*main = menu;
+		*thumbnail = icon;
+		return vr::VROverlayError_None;
+	}
+	vr::EVROverlayError SetOverlayFromFile(vr::VROverlayHandle_t handle, const char * path) override
+	{
+		check(handle == icon and std::ifstream(std::filesystem::path(reinterpret_cast<const char8_t *>(path))).good(), "tiene su icono");
+		return vr::VROverlayError_None;
+	}
+	vr::EVROverlayError SetOverlayMouseScale(vr::VROverlayHandle_t, const vr::HmdVector2_t * scale) override
+	{
+		size = *scale;
+		return vr::VROverlayError_None;
+	}
+	vr::EVROverlayError SetOverlayRaw(vr::VROverlayHandle_t handle, void * pixels, uint32_t width, uint32_t height, uint32_t bytes) override
+	{
+		if (handle != menu or bytes != 4 or float(width) != size.v[0] or float(height) != size.v[1])
+			check(false, "el dibujo tiene su tamaño");
+		uint32_t sum = 0;
+		for (uint32_t i = 0; i < width * height; ++i)
+			sum = sum * 31 + static_cast<uint32_t *>(pixels)[i];
+		if (++pictures == 1)
+			result << "dibujado" << std::endl;
+		else if (sum == last)
+			check(false, "solo se dibuja lo que cambia");
+		last = sum;
+		return vr::VROverlayError_None;
+	}
+	bool IsOverlayVisible(vr::VROverlayHandle_t) override
+	{
+		std::error_code ec;
+		return std::filesystem::exists(order, ec);
+	}
+	bool PollNextOverlayEvent(vr::VROverlayHandle_t handle, vr::VREvent_t * event, uint32_t bytes) override
+	{
+		std::memset(event, 0, bytes);
+		if (handle != menu or not IsOverlayVisible(menu))
+			return false;
+		const size_t now = step++;
+		if (now % 4 != 0 or now / 4 > 2)
+			return false;
+		constexpr uint32_t types[]{vr::VREvent_MouseMove, vr::VREvent_MouseButtonDown, vr::VREvent_MouseButtonUp};
+		event->eventType = types[now / 4];
+		event->data.mouse.x = 910 / 960.f * size.v[0];
+		event->data.mouse.y = (1 - 268 / 680.f) * size.v[1];
+		event->data.mouse.button = vr::VRMouseButton_Left;
+		return true;
+	}
+	vr::EVROverlayError DestroyOverlay(vr::VROverlayHandle_t handle) override
+	{
+		check(handle == menu, "se quita de la barra");
+		return vr::VROverlayError_None;
+	}
+} dashboard;
+
 struct applications : stand_in::applications
 {
 	vr::EVRApplicationError AddApplicationManifest(const char * path, bool temporary) override
@@ -332,7 +467,7 @@ struct applications : stand_in::applications
 	}
 	vr::EVRApplicationError IdentifyApplication(uint32_t, const char * key) override
 	{
-		check(not std::strcmp(key, "shauna.fbt.simulation.space_drag"), "su nombre");
+		check(key == std::string("shauna.fbt.simulation.") + (is_menu() ? "menu" : "space_drag"), "su nombre");
 		return vr::VRApplicationError_None;
 	}
 } apps;
@@ -342,8 +477,9 @@ class core
 public:
 	virtual vr::EVRInitError Init(vr::EVRApplicationType type, const char *)
 	{
-		const auto path = shauna::fbt::simulation::platform::data_directory() / "space-drag-test.txt";
+		const auto path = shauna::fbt::simulation::platform::data_directory() / (is_menu() ? "menu-test.txt" : "space-drag-test.txt");
 		buttons.second_time = std::filesystem::exists(path);
+		buttons.from_file = std::filesystem::exists(path.parent_path() / "press.txt");
 		result.open(path, std::ios::app);
 		check(type == vr::VRApplication_Overlay, "se conecta");
 		return vr::VRInitError_None;
@@ -362,12 +498,16 @@ public:
 		*error = vr::VRInitError_None;
 		if (not std::strcmp(name, vr::IVRSystem_Version))
 			return static_cast<vr::IVRSystem *>(&headset);
+		if (not std::strcmp(name, vr::IVRDebug_Version))
+			return static_cast<vr::IVRDebug *>(&console);
 		if (not std::strcmp(name, vr::IVRInput_Version))
 			return static_cast<vr::IVRInput *>(&buttons);
 		if (not std::strcmp(name, vr::IVRChaperoneSetup_Version))
 			return static_cast<vr::IVRChaperoneSetup *>(&room);
 		if (not std::strcmp(name, vr::IVRApplications_Version))
 			return static_cast<vr::IVRApplications *>(&apps);
+		if (not std::strcmp(name, vr::IVROverlay_Version))
+			return static_cast<vr::IVROverlay *>(&dashboard);
 		*error = vr::VRInitError_Init_InterfaceNotFound;
 		return nullptr;
 	}

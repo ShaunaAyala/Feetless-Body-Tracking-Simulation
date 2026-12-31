@@ -1,4 +1,4 @@
-#include "shauna/fbt/simulation/space_drag/vr_client.h"
+#include "shauna/fbt/simulation/client/vr_client.h"
 
 #include "shauna/fbt/simulation/core/platform.h"
 

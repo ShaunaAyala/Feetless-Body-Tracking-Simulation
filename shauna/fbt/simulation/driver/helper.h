@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <string>
 
 namespace shauna::fbt::simulation
 {
@@ -10,6 +11,7 @@ class helper
 	using clock = std::chrono::steady_clock;
 
 	std::filesystem::path path;
+	std::string name;
 #ifdef _WIN32
 	void * process = nullptr;
 #else
@@ -24,8 +26,8 @@ class helper
 	bool start();
 
 public:
-	explicit helper(std::filesystem::path path) :
-	        path(std::move(path)) {}
+	helper(std::filesystem::path path, std::string name) :
+	        path(std::move(path)), name(std::move(name)) {}
 	helper(const helper &) = delete;
 	~helper();
 

@@ -10,12 +10,12 @@
 			"is_dashboard_overlay": true,
 			"strings": {
 				"en_us": {
-					"name": "FBT Space Drag",
-					"description": "Moves the world with your hand"
+					"name": "FBT Simulation: controllers",
+					"description": "Moves the legs with your hands, and the world with the space drag"
 				},
 				"es_es": {
-					"name": "FBT Space Drag",
-					"description": "Mueve el mundo con la mano"
+					"name": "FBT Simulation: mandos",
+					"description": "Mueve las piernas con las manos, y el mundo con el space drag"
 				}
 			}
 		}

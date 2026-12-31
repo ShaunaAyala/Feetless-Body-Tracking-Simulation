@@ -55,6 +55,8 @@ public:
 		bool detect_all_fours = true;
 		bool detect_lying_front = true;
 		float leg_stretch = 0;
+		float body_smoothing = 0;
+		float leg_smoothing = 0.5;
 	};
 
 	enum joint
@@ -183,29 +185,35 @@ private:
 		float lift = 0;
 	};
 
+	struct range
+	{
+		float lowest, highest;
+		void include(float x)
+		{
+			lowest = std::min(lowest, x);
+			highest = std::max(highest, x);
+		}
+		float middle() const
+		{
+			return (lowest + highest) / 2;
+		}
+		float clamp(float x) const
+		{
+			return std::clamp(x, lowest, highest);
+		}
+	};
+	struct leg_limit
+	{
+		range bent{-0.61, 2.18};
+		range open{-0.61, 1.13};
+		range twist{-0.785, 1.309};
+		float folded = 2.62;
+	};
+
 	struct contact
 	{
 		bool inside = false;
 		bool pushing = false;
-	};
-
-	enum pushed_part
-	{
-		pushed_hip,
-		pushed_chest,
-		pushed_left_knee,
-		pushed_right_knee,
-		pushed_left_foot,
-		pushed_right_foot,
-		pushed_count,
-	};
-
-	struct push_state
-	{
-		vec3 hip = vec3::Zero();
-		vec3 chest = vec3::Zero();
-		std::array<vec3, 2> foot{vec3::Zero(), vec3::Zero()};
-		std::array<float, 2> knee{};
 	};
 
 	const body_poses & poses;
@@ -259,6 +267,11 @@ private:
 	float realigned = 0;
 	float hip_bent = 0;
 	float leg_stretch = 0;
+	float leg_smoothing = 0.5;
+	float body_smoothing = 0;
+	std::array<vec3, 2> calm_hip{vec3::Zero(), vec3::Zero()};
+	vec3 last_hip_target = vec3::Zero();
+	void calm_down(const input &, const vec3 & neck, float dt, bool first, vec3 & hip_position);
 	bool turning_lying = false;
 	float misaligned = 0;
 	vec3 slow_neck = vec3::Zero();
@@ -292,6 +305,7 @@ private:
 	float looking_back = 0;
 	spring<vec3> lean{vec3::Zero(), vec3::Zero()};
 	spring<float> hip_height{0, 0};
+	float round_back = 0;
 	float support = 0;
 	bool teleported = true;
 	float jump = 0;
@@ -338,6 +352,7 @@ private:
 	quat fix_frame = quat::Identity();
 	bool fix_lying = false;
 	std::array<int, 2> foot_over{-1, -1};
+	std::array<bool, 2> coming_down{};
 	struct leg_side
 	{
 		vec3 normal = vec3::UnitX();
@@ -348,6 +363,7 @@ private:
 	std::array<vec3, 2> shown_root{vec3::Zero(), vec3::Zero()};
 	std::array<vec3, 2> shown_knee{vec3::Zero(), vec3::Zero()};
 	std::array<vec3, 2> shown_foot{vec3::Zero(), vec3::Zero()};
+	std::array<vec3, 2> asked_knee{vec3::Zero(), vec3::Zero()}, asked_foot{vec3::Zero(), vec3::Zero()};
 	std::array<quat, 2> free_ankle{quat::Identity(), quat::Identity()};
 	bool step_now = false;
 	int64_t still_since = 0;
@@ -372,6 +388,7 @@ private:
 
 	quat pose_frame() const;
 	body_pose::foot posed_foot(int side) const;
+	float floor_seat() const;
 	std::optional<vec3> posed_knee(int side) const;
 	std::array<bool, 2> exact_knee{};
 	float idle_time = 0;
@@ -426,10 +443,27 @@ private:
 	std::array<quat, 2> foot_turn{quat::Identity(), quat::Identity()};
 	std::array<quat, 2> hand_turn{quat::Identity(), quat::Identity()};
 	std::array<float, 2> start_twist{};
+	std::array<leg_limit, 2> leg_limits;
+	struct eased_leg
+	{
+		bool active = false;
+		float released = 0;
+		Eigen::Array4f angles{0, 0, 0, 0};
+		Eigen::Array4f speed{0, 0, 0, 0};
+		vec3 ankle = vec3::Zero(), ankle_speed = vec3::Zero();
+		float thigh = 0, shin = 0;
+	};
+	std::array<eased_leg, 2> eased;
+	std::array<vec3, 4> eased_apart{vec3::Zero(), vec3::Zero(), vec3::Zero(), vec3::Zero()};
+	std::array<float, 2> asked_bent{};
+	std::array<vec3, 2> shown_thigh{vec3(0, -1, 0), vec3(0, -1, 0)}, shown_shin{vec3(0, -1, 0), vec3(0, -1, 0)};
+	std::array<float, 2> shown_stretch{1, 1};
+	std::array<quat, 2> shown_ankle{quat::Identity(), quat::Identity()};
+	std::array<vec3, 2> taken_knee{vec3(0, -1, 0), vec3(0, -1, 0)};
 	std::array<vec3, 2> start_ankle{vec3::Zero(), vec3::Zero()};
 
-	push_state pushes;
-	std::array<std::array<contact, pushed_count>, 2> contacts;
+	vec3 hip_push = vec3::Zero();
+	std::array<contact, 2> contacts;
 	std::array<vec3, 2> last_hand{vec3::Zero(), vec3::Zero()};
 	std::array<vec3, 2> hand_speed{vec3::Zero(), vec3::Zero()};
 
@@ -463,6 +497,9 @@ private:
 	vec3 bend_from_foot(const pose & foot, const vec3 & axis, const vec3 & direction, float weight) const;
 	void stretch_legs(const pose & hip, std::array<pose, 2> & feet) const;
 	void take_knee(const input &, const pose & hip, int side, pose & foot, vec3 & knee_direction, float stretch, const vec3 & movement, const quat & turned);
+	vec3 knee_front(const quat & pelvis, const vec3 & thigh, int side) const;
+	vec3 human_shin(const quat & pelvis, const vec3 & thigh, const vec3 & wanted, int side, float slack) const;
+	void human_leg(const pose & hip, int side, pose & foot, vec3 & knee_direction, float stretch, bool aim, bool begins, float dt);
 
 	void update_torso(const input &, float dt, std::array<pose, joint_count> &);
 	void upright_torso(const input &, const vec3 & neck, float dt, bool first);
@@ -474,7 +511,7 @@ private:
 	vec3 shoulder_position(const vec3 & neck, const quat & chest, int side) const;
 
 	std::array<pose, 2> feet_targets(const pose & hip, const vec3 & balance) const;
-	void walk(const std::array<pose, 2> & targets, int64_t now, std::array<pose, joint_count> &);
+	void walk(const std::array<pose, 2> & targets, int64_t now, float dt, std::array<pose, joint_count> &);
 	vec3 stance_center(int64_t now) const;
 	void separate(pose & foot, const pose & other, int side, bool ordered) const;
 	float foot_distance(const pose &, const pose &) const;
@@ -487,9 +524,10 @@ private:
 	void human_ankle(pose & foot, const pose & knee, int side) const;
 	void watch_dance(const input &, const vec3 & neck, float dt);
 	int over_side() const;
+	void ease_legs(std::array<pose, joint_count> &, float dt);
 	void untangle_legs(std::array<pose, joint_count> &, float dt);
 	void remember_sides(const std::array<pose, joint_count> & out);
-	void keep_apart(const std::array<vec3, 2> & root, std::array<vec3, 2> & knee, std::array<vec3, 2> & ankle, const std::array<float, 2> & thigh, const std::array<float, 2> & shin, const std::array<vec3, 2> & toes) const;
+	void keep_apart(const quat & pelvis, const std::array<vec3, 2> & root, std::array<vec3, 2> & knee, std::array<vec3, 2> & ankle, const std::array<float, 2> & thigh, const std::array<float, 2> & shin, const std::array<vec3, 2> & toes) const;
 	void place_legs(std::array<pose, joint_count> &, const std::array<vec3, 2> & knee_directions, float surface, const std::array<float, 2> & stretch, float dt);
 	void limit_speed(pose &, int joint, const vec3 & movement, float speed, float dt) const;
 	void place_arms(const input &, float dt, std::array<pose, joint_count> &);

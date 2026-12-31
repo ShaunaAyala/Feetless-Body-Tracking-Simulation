@@ -27,6 +27,9 @@ jobs:
             compiler: ''
     steps:
       - uses: actions/checkout@v7
+      - name: Packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev
       - name: Configure
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.compiler && format('-DCMAKE_CXX_COMPILER={0}', matrix.compiler) || '' }}
       - name: Build
@@ -36,7 +39,13 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: shauna_fbt_simulation-${{ matrix.name }}
-          path: build/shauna_fbt_simulation*
+          path: build/shauna_fbt_simulatio[n]
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: FBT-Simulation-Setup
+          path: build/setup/FBT-Simulation-Setup.exe
           if-no-files-found: error
 
   release:
@@ -54,7 +63,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          chmod +x packages/shauna_fbt_simulation-linux/shauna_fbt_simulation/bin/linux64/shauna_fbt_simulation_*
           for name in linux windows; do
             (cd "packages/shauna_fbt_simulation-$name" && zip -qr "../../shauna_fbt_simulation-$name.zip" shauna_fbt_simulation)
           done
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "FBT Simulation ${TAG#v}" --generate-notes --prerelease shauna_fbt_simulation-linux.zip shauna_fbt_simulation-windows.zip
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "FBT Simulation ${TAG#v}" --generate-notes --prerelease packages/FBT-Simulation-Setup/FBT-Simulation-Setup.exe shauna_fbt_simulation-linux.zip shauna_fbt_simulation-windows.zip

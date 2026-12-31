@@ -12,6 +12,11 @@ namespace shauna::fbt::simulation::platform
 std::filesystem::path config_directory();
 std::filesystem::path data_directory();
 
+std::filesystem::path home_directory();
+std::filesystem::path desktop_directory();
+void show_in_folder(const std::filesystem::path &);
+std::string system_name();
+
 std::filesystem::path own_directory();
 std::filesystem::path openvr_paths_file();
 bool hold_single_instance(const std::filesystem::path & lock);
