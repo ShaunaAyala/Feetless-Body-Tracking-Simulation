@@ -1,0 +1,262 @@
+#include "shauna/fbt/simulation/core/platform.h"
+
+#include "shauna/fbt/simulation/core/names.h"
+
+#include <cstdlib>
+
+#ifdef _WIN32
+#include <windows.h>
+
+#include <shlobj.h>
+#include <timeapi.h>
+#else
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
+namespace fs = std::filesystem;
+namespace names = shauna::fbt::simulation::names;
+
+namespace
+{
+#ifdef _WIN32
+fs::path environment(const wchar_t * name)
+{
+	const wchar_t * value = _wgetenv(name);
+	return value ? fs::path(value) : fs::path{};
+}
+
+fs::path known_folder(const KNOWNFOLDERID & id)
+{
+	wchar_t * text = nullptr;
+	fs::path res;
+	if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &text)))
+		res = text;
+	CoTaskMemFree(text);
+	return res;
+}
+#else
+fs::path environment(const char * name)
+{
+	const char * value = std::getenv(name);
+	return value ? fs::path(value) : fs::path{};
+}
+
+fs::path xdg_directory(const char * name, const char * fallback)
+{
+	if (auto path = environment(name); path.is_absolute())
+		return path / names::id;
+	const auto home = environment("HOME");
+	return home.empty() ? fs::path{} : home / fallback / names::id;
+}
+#endif
+
+fs::path chosen_directory()
+{
+#ifdef _WIN32
+	return environment(L"SHAUNA_FBT_SIMULATION_DIR");
+#else
+	return environment("SHAUNA_FBT_SIMULATION_DIR");
+#endif
+}
+}
+
+namespace shauna::fbt::simulation::platform
+{
+fs::path config_directory()
+{
+	if (auto path = chosen_directory(); not path.empty())
+		return path;
+#ifdef _WIN32
+	const auto base = known_folder(FOLDERID_RoamingAppData);
+	return base.empty() ? base : base / names::id;
+#else
+	return xdg_directory("XDG_CONFIG_HOME", ".config");
+#endif
+}
+
+fs::path data_directory()
+{
+	if (auto path = chosen_directory(); not path.empty())
+		return path;
+#ifdef _WIN32
+	const auto base = known_folder(FOLDERID_LocalAppData);
+	return base.empty() ? base : base / names::id;
+#else
+	return xdg_directory("XDG_DATA_HOME", ".local/share");
+#endif
+}
+
+fs::path own_directory()
+{
+	std::error_code ec;
+#ifdef _WIN32
+	HMODULE module = nullptr;
+	GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<const wchar_t *>(&own_directory), &module);
+	std::wstring path(32768, L'\0');
+	path.resize(GetModuleFileNameW(module, path.data(), DWORD(path.size())));
+	return fs::path(path).parent_path();
+#else
+	Dl_info info{};
+	if (not dladdr(reinterpret_cast<const void *>(&own_directory), &info) or not info.dli_fname)
+		return {};
+	return fs::canonical(info.dli_fname, ec).parent_path();
+#endif
+}
+
+fs::path openvr_paths_file()
+{
+#ifdef _WIN32
+	return known_folder(FOLDERID_LocalAppData) / "openvr" / "openvrpaths.vrpath";
+#else
+	if (auto path = environment("XDG_CONFIG_HOME"); path.is_absolute())
+		return path / "openvr" / "openvrpaths.vrpath";
+	return environment("HOME") / ".config" / "openvr" / "openvrpaths.vrpath";
+#endif
+}
+
+bool hold_single_instance(const fs::path & lock)
+{
+#ifdef _WIN32
+	static HANDLE file = INVALID_HANDLE_VALUE;
+	if (file == INVALID_HANDLE_VALUE)
+		file = CreateFileW(lock.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+	return file != INVALID_HANDLE_VALUE;
+#else
+	static int file = -1;
+	if (file < 0)
+		file = open(lock.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+	return file >= 0 and flock(file, LOCK_EX | LOCK_NB) == 0;
+#endif
+}
+
+std::vector<fs::path> steam_directories()
+{
+	std::vector<fs::path> res;
+#ifdef _WIN32
+	wchar_t path[1024];
+	DWORD size = sizeof(path);
+	if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, path, &size) == ERROR_SUCCESS)
+		res.emplace_back(path);
+	if (const auto programs = known_folder(FOLDERID_ProgramFilesX86); not programs.empty())
+		res.push_back(programs / "Steam");
+#else
+	if (const auto home = environment("HOME"); not home.empty())
+	{
+		for (const char * steam: {".local/share/Steam", ".steam/root", ".var/app/com.valvesoftware.Steam/.local/share/Steam"})
+			res.push_back(home / steam);
+	}
+#endif
+	return res;
+}
+
+std::vector<fs::path> vrchat_log_directories()
+{
+	std::vector<fs::path> res;
+#ifdef _WIN32
+	if (const auto base = known_folder(FOLDERID_LocalAppDataLow); not base.empty())
+		res.push_back(base / "VRChat" / "VRChat");
+#else
+	for (const auto & steam: steam_directories())
+		res.push_back(steam / "steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat");
+#endif
+	return res;
+}
+
+std::string system_language()
+{
+#ifdef _WIN32
+	wchar_t name[LOCALE_NAME_MAX_LENGTH];
+	if (GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH) <= 0)
+		return {};
+	return to_utf8(name);
+#else
+	for (const char * name: {"LC_ALL", "LC_MESSAGES", "LANG"})
+	{
+		if (const char * value = std::getenv(name); value and *value)
+			return value;
+	}
+	return {};
+#endif
+}
+
+std::tm local_time(std::time_t time)
+{
+	std::tm res{};
+#ifdef _WIN32
+	localtime_s(&res, &time);
+#else
+	localtime_r(&time, &res);
+#endif
+	return res;
+}
+
+std::FILE * open_to_write(const fs::path & path)
+{
+#ifdef _WIN32
+	return _wfopen(path.c_str(), L"wb");
+#else
+	return std::fopen(path.c_str(), "w");
+#endif
+}
+
+bool replace_file(const fs::path & chosen, std::string_view content, bool only_for_this_user)
+{
+	std::error_code ec;
+	const auto path = fs::is_symlink(chosen, ec) ? fs::weakly_canonical(chosen, ec) : chosen;
+	auto temporary = path;
+	temporary += ".tmp";
+	fs::create_directories(path.parent_path(), ec);
+	fs::remove(temporary, ec);
+#ifdef _WIN32
+	(void)only_for_this_user;
+	std::FILE * file = open_to_write(temporary);
+#else
+	const int descriptor = open(temporary.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, only_for_this_user ? 0600 : 0666);
+	std::FILE * file = descriptor < 0 ? nullptr : fdopen(descriptor, "w");
+#endif
+	if (not file)
+		return false;
+	const bool written = std::fwrite(content.data(), 1, content.size(), file) == content.size();
+	const bool closed = std::fclose(file) == 0;
+	if (written and closed)
+	{
+		fs::rename(temporary, path, ec);
+		if (not ec)
+			return true;
+	}
+	fs::remove(temporary, ec);
+	return false;
+}
+
+std::string to_show(const fs::path & path)
+{
+#ifdef _WIN32
+	const auto home = environment(L"USERPROFILE");
+	const fs::path short_home = "%USERPROFILE%";
+#else
+	const auto home = environment("HOME");
+	const fs::path short_home = "~";
+#endif
+	const auto relative = home.empty() ? fs::path{} : path.lexically_relative(home);
+	const bool inside = not relative.empty() and *relative.begin() != "..";
+	const auto text = (inside ? short_home / relative : path).u8string();
+	return {text.begin(), text.end()};
+}
+
+precise_timers::precise_timers()
+{
+#ifdef _WIN32
+	timeBeginPeriod(1);
+#endif
+}
+
+precise_timers::~precise_timers()
+{
+#ifdef _WIN32
+	timeEndPeriod(1);
+#endif
+}
+}

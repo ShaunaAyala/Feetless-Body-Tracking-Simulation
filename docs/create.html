@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pose creator · FBT Simulation</title>
+<meta name="description" content="Make poses and animations for FBT Simulation and share them on Discord.">
+<link rel="canonical" href="https://shaunaayala.github.io/Feetless-Body-Tracking-Simulation/create.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FBT Simulation">
+<meta property="og:title" content="Pose creator · FBT Simulation">
+<meta property="og:description" content="Make poses and animations for FBT Simulation and share them on Discord.">
+<meta property="og:url" content="https://shaunaayala.github.io/Feetless-Body-Tracking-Simulation/create.html">
+<meta property="og:image" content="https://shaunaayala.github.io/Feetless-Body-Tracking-Simulation/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="A figure with a headset, two controllers and simulated body trackers, standing and sitting">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#d6c8f2">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/site.css">
+<link rel="stylesheet" href="css/create.css">
+<link rel="modulepreload" href="js/doll.js">
+<script type="module" src="js/create.js"></script>
+</head>
+<body>
+<main id="scene">
+	<a class="brand" href="./" data-label="nav.home"><img src="icon.svg" alt=""><span>FBT Simulation</span></a>
+	<div id="view">
+		<canvas class="stage" id="stage" role="img" data-label="demo.label"></canvas>
+		<svg id="dots"></svg>
+		<div id="views" class="chips" role="group" data-label="create.view"></div>
+		<p id="warning" role="status" data-t="create.sides"></p>
+		<p id="failure" role="alert" hidden></p>
+	</div>
+	<section id="time" data-label="time.title">
+		<button id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
+		<div id="frames" role="group" data-label="time.title"></div>
+		<span id="sum"></span>
+		<div id="clock"><i></i></div>
+	</section>
+</main>
+<section id="panel">
+	<div id="controls">
+		<div class="heading">
+			<h1 data-t="create.title">Pose creator</h1>
+			<button id="undo" data-label="undo">↶</button>
+			<button id="redo" data-label="redo">↷</button>
+		</div>
+		<p data-t="create.help">Drag the dots to move feet and knees.</p>
+		<div class="chips" id="postures" role="group" data-label="postures"></div>
+		<label class="field"><b data-t="create.from">Start from</b><select id="from"></select></label>
+		<section id="frame">
+			<div class="heading">
+				<h2 id="which" style="margin-right:auto"></h2>
+				<button id="earlier" data-label="time.earlier">←</button>
+				<button id="later" data-label="time.later">→</button>
+				<button id="remove" class="quiet" style="width:auto;font-size:16px" data-t="time.remove">Delete</button>
+			</div>
+			<label class="bar" id="duration"><b></b><output></output><input type="range" min="0.1" max="3" step="0.05"></label>
+			<p id="kneeling" data-t="create.knees"></p>
+		</section>
+		<section>
+			<label class="switch"><span><b data-t="create.both">Move both at once</b><small data-t="create.both.help"></small></span><input type="checkbox" id="both"></label>
+			<div class="chips plain" id="side" role="group" data-label="create.feet"></div>
+			<div id="foot"></div>
+			<div class="chips plain"><button id="rest" data-t="create.rest">Rest it on the floor</button><button id="copy" data-t="create.copy">Copy to the other foot</button></div>
+		</section>
+		<section id="hips"></section>
+		<section id="idle">
+			<h2 data-t="create.idle">Legs while you rest</h2>
+			<div class="chips plain" id="motions" role="group" data-label="create.idle"></div>
+		</section>
+		<section id="ready">
+			<h2 data-t="create.make">Make it move</h2>
+			<p data-t="create.make.help"></p>
+			<div class="chips plain" id="presets"></div>
+		</section>
+		<section>
+			<label class="field"><b data-t="name">Name</b><input type="text" id="name" maxlength="32" autocomplete="off" data-hint="name.example"></label>
+			<label class="field"><b data-t="author">Your name (optional)</b><input type="text" id="author" maxlength="24" autocomplete="nickname" data-hint="author.example"></label>
+			<button class="quiet" data-language data-t="language" style="justify-self:start">Español</button>
+		</section>
+	</div>
+	<div id="bottom">
+		<button class="quiet" id="import" data-t="import">Import</button>
+		<button class="quiet" id="download" data-t="download">Save file</button>
+		<button class="button" id="share" data-t="share">Share</button>
+	</div>
+</section>
+<dialog id="sharing" aria-labelledby="sharing-title">
+	<form method="dialog">
+		<h2 id="sharing-title" data-t="share">Share</h2>
+		<p class="state" id="copied" role="status"></p>
+		<div class="message"><div class="name" id="shown-name"></div><small id="shown-kind"></small><pre id="shown-code" tabindex="0"></pre></div>
+		<label class="field" id="raw" hidden><b data-t="share.message">Message</b><textarea rows="6" readonly></textarea></label>
+		<p data-t="share.emoji"></p>
+		<p data-t="share.use"></p>
+		<div class="row"><button type="button" class="button" id="again" data-t="share.copy">Copy again</button><button type="button" class="quiet" id="only" data-t="share.code">Copy only the code</button><button type="button" class="quiet" id="send" data-t="share.send" hidden>Send to another app</button><button class="quiet close" data-t="close">Close</button></div>
+	</form>
+</dialog>
+<dialog id="importing" aria-labelledby="importing-title">
+	<form method="dialog">
+		<h2 id="importing-title" data-t="import.title">Import a pose</h2>
+		<p data-t="import.text"></p>
+		<label class="field"><b data-t="import.paste">Message or code</b><textarea id="pasted" rows="6" spellcheck="false" placeholder="FBT1-…"></textarea></label>
+		<p class="state" id="problem" role="alert"></p>
+		<div class="chips plain" id="found"></div>
+		<div class="row"><button type="button" class="button" id="open" data-t="import.open">Open</button><button type="button" class="quiet" id="file" data-t="import.file">Choose a file</button><button class="quiet close" data-t="close">Close</button></div>
+		<input type="file" id="chosen" accept=".json,.txt,application/json,text/plain" hidden>
+	</form>
+</dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>

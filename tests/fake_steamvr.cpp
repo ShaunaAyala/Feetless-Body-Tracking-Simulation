@@ -1,0 +1,750 @@
+#include "check.h"
+#include "http_client.h"
+#include "shauna/fbt/simulation/driver/devices.h"
+#include "shauna/fbt/simulation/core/body_simulation.h"
+#include "shauna/fbt/simulation/core/text.h"
+
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <nlohmann/json.hpp>
+#include <mutex>
+#include <openvr_driver.h>
+#include <random>
+#include <sstream>
+#include <thread>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+using namespace shauna::fbt::simulation;
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+using pose = body_solver::pose;
+
+namespace
+{
+constexpr float user_height = 1.7;
+constexpr float origin = 1.25;
+constexpr uint64_t universe = 1234567890123;
+
+struct property
+{
+	vr::PropertyTypeTag_t tag;
+	std::string data;
+};
+
+struct device
+{
+	std::map<int, property> properties;
+	std::optional<pose> current;
+	bool connected = true;
+
+	void set(int id, const std::string & text)
+	{
+		properties[id] = {vr::k_unStringPropertyTag, std::string(text.c_str(), text.size() + 1)};
+	}
+	void set(int id, int32_t value)
+	{
+		properties[id] = {vr::k_unInt32PropertyTag, std::string(reinterpret_cast<char *>(&value), sizeof(value))};
+	}
+	void set(int id, uint64_t value)
+	{
+		properties[id] = {vr::k_unUint64PropertyTag, std::string(reinterpret_cast<char *>(&value), sizeof(value))};
+	}
+	std::string string(int id) const
+	{
+		const auto it = properties.find(id);
+		return it == properties.end() or it->second.tag != vr::k_unStringPropertyTag ? "" : it->second.data.c_str();
+	}
+};
+
+class steamvr : public vr::IVRDriverContext,
+                public vr::IVRServerDriverHost,
+                public vr::IVRProperties,
+                public vr::IVRSettings,
+                public vr::IVRDriverLog,
+                public vr::IVRDriverManager,
+                public vr::IVRResources
+{
+public:
+	struct tracker
+	{
+		std::string serial;
+		vr::ITrackedDeviceServerDriver * driver;
+		uint32_t index;
+		vr::DriverPose_t last{};
+		int updates = 0;
+	};
+
+	std::recursive_mutex mutex;
+	std::map<uint32_t, device> devices;
+	std::map<std::string, tracker> trackers;
+	std::map<std::string, std::string> settings;
+	std::map<std::string, std::string> resources;
+	std::string log;
+	std::string rejected;
+	int written_settings = 0;
+	float prediction = -1;
+
+	void * GetGenericInterface(const char * version, vr::EVRInitError * error) override
+	{
+		const std::string name = version;
+		if (error)
+			*error = vr::VRInitError_None;
+		if (name == vr::IVRServerDriverHost_Version)
+			return static_cast<vr::IVRServerDriverHost *>(this);
+		if (name == vr::IVRProperties_Version)
+			return static_cast<vr::IVRProperties *>(this);
+		if (name == vr::IVRSettings_Version)
+			return static_cast<vr::IVRSettings *>(this);
+		if (name == vr::IVRDriverLog_Version)
+			return static_cast<vr::IVRDriverLog *>(this);
+		if (name == vr::IVRDriverManager_Version)
+			return static_cast<vr::IVRDriverManager *>(this);
+		if (name == vr::IVRResources_Version)
+			return static_cast<vr::IVRResources *>(this);
+		if (error)
+			*error = vr::VRInitError_Init_InterfaceNotFound;
+		return nullptr;
+	}
+	vr::DriverHandle_t GetDriverHandle() override
+	{
+		return 1;
+	}
+
+	bool TrackedDeviceAdded(const char * serial, vr::ETrackedDeviceClass type, vr::ITrackedDeviceServerDriver * driver) override
+	{
+		uint32_t index;
+		{
+			std::lock_guard lock(mutex);
+			CHECK(type == vr::TrackedDeviceClass_GenericTracker);
+			CHECK(not trackers.contains(serial));
+			if (serial == rejected)
+				return false;
+			index = devices.rbegin()->first + 1;
+			devices[index].set(vr::Prop_DeviceClass_Int32, int32_t(type));
+			trackers[serial] = {serial, driver, index};
+		}
+		CHECK(driver->Activate(index) == vr::VRInitError_None);
+		return true;
+	}
+	void TrackedDevicePoseUpdated(uint32_t index, const vr::DriverPose_t & p, uint32_t size) override
+	{
+		std::lock_guard lock(mutex);
+		CHECK(size == sizeof(vr::DriverPose_t));
+		for (auto & [_, tracker]: trackers)
+		{
+			if (tracker.index != index)
+				continue;
+			tracker.last = p;
+			++tracker.updates;
+			return;
+		}
+		CHECK(false);
+	}
+	void VsyncEvent(double) override {}
+	void VendorSpecificEvent(uint32_t, vr::EVREventType, const vr::VREvent_Data_t &, double) override {}
+	bool IsExiting() override
+	{
+		return false;
+	}
+	bool PollNextEvent(vr::VREvent_t *, uint32_t) override
+	{
+		return false;
+	}
+	void GetRawTrackedDevicePoses(float seconds, vr::TrackedDevicePose_t * poses, uint32_t count) override
+	{
+		std::lock_guard lock(mutex);
+		if (seconds != 0)
+			prediction = seconds;
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			poses[i] = {};
+			const auto it = devices.find(i);
+			if (it == devices.end())
+				continue;
+			poses[i].bDeviceIsConnected = it->second.connected;
+			poses[i].bPoseIsValid = it->second.current.has_value();
+			poses[i].eTrackingResult = poses[i].bPoseIsValid ? vr::TrackingResult_Running_OK : vr::TrackingResult_Running_OutOfRange;
+			if (not it->second.current)
+				continue;
+			const auto rotation = it->second.current->orientation.toRotationMatrix().eval();
+			for (int row = 0; row < 3; ++row)
+			{
+				for (int column = 0; column < 3; ++column)
+					poses[i].mDeviceToAbsoluteTracking.m[row][column] = rotation(row, column);
+				poses[i].mDeviceToAbsoluteTracking.m[row][3] = it->second.current->position[row];
+			}
+		}
+	}
+	void RequestRestart(const char *, const char *, const char *, const char *) override {}
+	uint32_t GetFrameTimings(vr::Compositor_FrameTiming *, uint32_t) override
+	{
+		return 0;
+	}
+	void SetDisplayEyeToHead(uint32_t, const vr::HmdMatrix34_t &, const vr::HmdMatrix34_t &) override {}
+	void SetDisplayProjectionRaw(uint32_t, const vr::HmdRect2_t &, const vr::HmdRect2_t &) override {}
+	void SetRecommendedRenderTargetSize(uint32_t, uint32_t, uint32_t) override {}
+
+	vr::ETrackedPropertyError ReadPropertyBatch(vr::PropertyContainerHandle_t container, vr::PropertyRead_t * batch, uint32_t count) override
+	{
+		std::lock_guard lock(mutex);
+		const auto it = devices.find(uint32_t(container) - 100);
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			auto & read = batch[i];
+			read.unRequiredBufferSize = 0;
+			if (it == devices.end())
+			{
+				read.eError = vr::TrackedProp_InvalidContainer;
+				continue;
+			}
+			const auto found = it->second.properties.find(read.prop);
+			if (found == it->second.properties.end())
+			{
+				read.eError = vr::TrackedProp_UnknownProperty;
+				continue;
+			}
+			const auto & [tag, data] = found->second;
+			read.unTag = tag;
+			read.unRequiredBufferSize = data.size();
+			read.eError = data.size() > read.unBufferSize ? vr::TrackedProp_BufferTooSmall : vr::TrackedProp_Success;
+			if (read.eError == vr::TrackedProp_Success)
+				std::memcpy(read.pvBuffer, data.data(), data.size());
+		}
+		return it == devices.end() ? vr::TrackedProp_InvalidContainer : vr::TrackedProp_Success;
+	}
+	vr::ETrackedPropertyError WritePropertyBatch(vr::PropertyContainerHandle_t container, vr::PropertyWrite_t * batch, uint32_t count) override
+	{
+		std::lock_guard lock(mutex);
+		const auto it = devices.find(uint32_t(container) - 100);
+		CHECK(it != devices.end());
+		CHECK(it->second.properties[vr::Prop_DeviceClass_Int32].data[0] == char(vr::TrackedDeviceClass_GenericTracker));
+		for (uint32_t i = 0; i < count; ++i)
+		{
+			it->second.properties[batch[i].prop] = {batch[i].unTag, std::string(static_cast<char *>(batch[i].pvBuffer), batch[i].unBufferSize)};
+			batch[i].eError = vr::TrackedProp_Success;
+		}
+		return vr::TrackedProp_Success;
+	}
+	const char * GetPropErrorNameFromEnum(vr::ETrackedPropertyError) override
+	{
+		return "";
+	}
+	vr::PropertyContainerHandle_t TrackedDeviceToPropertyContainer(vr::TrackedDeviceIndex_t index) override
+	{
+		return index + 100;
+	}
+
+	const char * GetSettingsErrorNameFromEnum(vr::EVRSettingsError) override
+	{
+		return "";
+	}
+	void SetBool(const char *, const char *, bool, vr::EVRSettingsError *) override {}
+	void SetInt32(const char *, const char *, int32_t, vr::EVRSettingsError *) override {}
+	void SetFloat(const char *, const char *, float, vr::EVRSettingsError *) override {}
+	void SetString(const char * section, const char * key, const char * value, vr::EVRSettingsError * error) override
+	{
+		std::lock_guard lock(mutex);
+		++written_settings;
+		settings[std::string(section) + "|" + key] = value;
+		if (error)
+			*error = vr::VRSettingsError_None;
+	}
+	bool GetBool(const char *, const char *, vr::EVRSettingsError *) override
+	{
+		return false;
+	}
+	int32_t GetInt32(const char *, const char *, vr::EVRSettingsError *) override
+	{
+		return 0;
+	}
+	float GetFloat(const char *, const char *, vr::EVRSettingsError *) override
+	{
+		return 0;
+	}
+	void GetString(const char * section, const char * key, char * value, uint32_t size, vr::EVRSettingsError * error) override
+	{
+		std::lock_guard lock(mutex);
+		const auto it = settings.find(std::string(section) + "|" + key);
+		std::snprintf(value, size, "%s", it == settings.end() ? "" : it->second.c_str());
+		if (error)
+			*error = it == settings.end() ? vr::VRSettingsError_UnsetSettingHasNoDefault : vr::VRSettingsError_None;
+	}
+	void RemoveSection(const char *, vr::EVRSettingsError *) override {}
+	void RemoveKeyInSection(const char *, const char *, vr::EVRSettingsError *) override {}
+
+	void Log(const char * text) override
+	{
+		std::lock_guard lock(mutex);
+		log += text;
+	}
+
+	uint32_t GetDriverCount() const override
+	{
+		return 1;
+	}
+	uint32_t GetDriverName(vr::DriverId_t, char *, uint32_t) override
+	{
+		return 0;
+	}
+	vr::DriverHandle_t GetDriverHandle(const char *) override
+	{
+		return 1;
+	}
+	bool IsEnabled(vr::DriverId_t) const override
+	{
+		return true;
+	}
+
+	uint32_t LoadSharedResource(const char * name, char * buffer, uint32_t size) override
+	{
+		const auto it = resources.find(name);
+		if (it == resources.end())
+			return 0;
+		if (buffer and size >= it->second.size())
+			std::memcpy(buffer, it->second.data(), it->second.size());
+		return it->second.size();
+	}
+	uint32_t GetResourceFullPath(const char *, const char *, char *, uint32_t) override
+	{
+		return 0;
+	}
+};
+
+steamvr host;
+vr::IServerTrackedDeviceProvider * provider;
+fs::path directory;
+
+void wait(std::chrono::milliseconds duration, const std::function<bool()> & until = {})
+{
+	const auto end = std::chrono::steady_clock::now() + duration;
+	while (std::chrono::steady_clock::now() < end and not(until and until()))
+	{
+		provider->RunFrame();
+		std::this_thread::sleep_for(5ms);
+	}
+}
+
+steamvr::tracker tracker(const std::string & serial)
+{
+	std::lock_guard lock(host.mutex);
+	const auto it = host.trackers.find(serial);
+	return it == host.trackers.end() ? steamvr::tracker{} : it->second;
+}
+
+bool tracked(const std::string & serial)
+{
+	const auto p = tracker(serial).last;
+	return p.poseIsValid and p.deviceIsConnected and p.result == vr::TrackingResult_Running_OK;
+}
+
+Eigen::Vector3f position(const std::string & serial)
+{
+	const auto p = tracker(serial).last;
+	return {float(p.vecPosition[0]), float(p.vecPosition[1]), float(p.vecPosition[2])};
+}
+
+bool logged(std::string_view text)
+{
+	std::lock_guard lock(host.mutex);
+	return host.log.find(text) != std::string::npos;
+}
+
+void write_settings(const std::string & more)
+{
+	std::ofstream(directory / "settings.json", std::ios::binary) << "{\"language\": \"es\", \"height_cm\": 170" << more << "}";
+}
+
+pose raw(pose p)
+{
+	p.position.y() -= origin;
+	return p;
+}
+
+pose controller_for(const pose & grip, const grip_offset & offset)
+{
+	const auto t = to_grip({{0, 0, 0}, Eigen::Quaternionf::Identity()}, offset);
+	const Eigen::Quaternionf orientation = grip.orientation * t.orientation.inverse();
+	return raw({grip.position - orientation * t.position, orientation});
+}
+
+const std::vector<std::pair<const char *, body_solver::joint>> joints{
+        {"shauna_fbt_simulation_waist", body_solver::hip},
+        {"shauna_fbt_simulation_chest", body_solver::chest},
+        {"shauna_fbt_simulation_left_knee", body_solver::left_knee},
+        {"shauna_fbt_simulation_right_knee", body_solver::right_knee},
+        {"shauna_fbt_simulation_left_foot", body_solver::left_foot},
+        {"shauna_fbt_simulation_right_foot", body_solver::right_foot},
+        {"shauna_fbt_simulation_left_elbow", body_solver::left_elbow},
+        {"shauna_fbt_simulation_right_elbow", body_solver::right_elbow},
+};
+}
+
+int test_space_drag()
+{
+	const auto results = directory / "space-drag-test.txt";
+	auto content = [&] {
+		std::stringstream text;
+		text << std::ifstream(results).rdbuf();
+		return text.str();
+	};
+	auto written = [&](std::string_view text) { return content().find(text) != std::string::npos; };
+
+	wait(2s, [] { return tracked("shauna_fbt_simulation_waist"); });
+	wait(1500ms);
+	CHECK(not fs::exists(results));
+
+	write_settings(R"(, "space_drag": {"enabled": true})");
+	wait(12s, [&] { return written("listo"); });
+	CHECK(written("listo"));
+	write_settings("");
+	wait(5s, [&] { return written("cerrado"); });
+	CHECK(written("cerrado"));
+	CHECK(not written("SteamVR se cierra"));
+	CHECK(not logged("se ha cerrado solo"));
+
+	write_settings(R"(, "space_drag": {"enabled": true})");
+	wait(6s, [&] { return logged("se ha cerrado solo"); });
+	CHECK(logged("se ha cerrado solo"));
+	CHECK(written("SteamVR se cierra"));
+	CHECK(not written("FALLO"));
+	if (failures)
+		std::printf("%s%s", content().c_str(), host.log.c_str());
+
+	for (auto & [_, i]: host.trackers)
+		i.driver->Deactivate();
+	provider->Cleanup();
+	std::error_code ec;
+	fs::remove_all(directory, ec);
+	return finish();
+}
+
+int test_menu()
+{
+	const auto connection = directory / "connection.json";
+	wait(3s, [&] { return tracked("shauna_fbt_simulation_waist") and fs::exists(connection); });
+	std::stringstream text;
+	text << std::ifstream(connection).rdbuf();
+	const auto json = nlohmann::json::parse(text.str(), nullptr, false);
+	CHECK(json.is_object());
+	const uint16_t port = uint16_t(std::stoi(json["url"].get<std::string>().substr(17)));
+	const std::string key = json["key"];
+	auto state = [&] { return nlohmann::json::parse(ask(port, key, "GET", "/v1/state").body); };
+
+	wait(300ms);
+	CHECK(state()["tracked"] == true and state()["posture"] == "standing" and state()["height_cm"] == 170.0);
+	CHECK(state()["headset"] == "Visor de prueba" and state()["controllers"]["right"] == "Mando derecho");
+	CHECK(nlohmann::json::parse(ask(port, key, "GET", "/v1/poses").body)["chair"]["titles"].size() >= 8);
+
+	CHECK(ask(port, key, "PATCH", "/v1/settings", R"({"height_cm": 180, "trackers": {"feet": false}})").status == 200);
+	wait(400ms, [&] { return state()["height_cm"] == 180.0 and not tracked("shauna_fbt_simulation_left_foot"); });
+	CHECK(state()["height_cm"] == 180.0);
+	CHECK(not tracked("shauna_fbt_simulation_left_foot") and tracked("shauna_fbt_simulation_waist"));
+
+	const int before = state()["calibrations"];
+	CHECK(ask(port, key, "POST", "/v1/calibrate").status == 200);
+	wait(400ms, [&] { return state()["calibrations"] == before + 1; });
+	CHECK(state()["calibrations"] == before + 1);
+
+	CHECK(ask(port, key, "PATCH", "/v1/settings", R"({"advanced": {"local_connection": false}})").status == 200);
+	wait(1s, [&] { return not fs::exists(connection); });
+	CHECK(not fs::exists(connection));
+	CHECK(ask(port, key, "GET", "/v1/state").status == 0);
+	CHECK(tracked("shauna_fbt_simulation_waist"));
+
+	for (auto & [_, i]: host.trackers)
+		i.driver->Deactivate();
+	provider->Cleanup();
+	if (failures)
+		std::puts(host.log.c_str());
+	std::error_code ec;
+	fs::remove_all(directory, ec);
+	return finish();
+}
+
+int main(int argc, char ** argv)
+{
+	directory = fs::temp_directory_path() / ("fbt-steamvr-" + std::to_string(std::random_device{}()));
+	fs::create_directories(directory);
+#ifdef _WIN32
+	_wputenv_s(L"SHAUNA_FBT_SIMULATION_DIR", directory.c_str());
+	SetEnvironmentVariableA("VR_OVERRIDE", SHAUNA_FBT_SIMULATION_FAKE_RUNTIME);
+	SetEnvironmentVariableW(L"SHAUNA_FBT_SIMULATION_DIR", directory.c_str());
+	const auto library = LoadLibraryA(argv[1]);
+	const auto factory = library ? reinterpret_cast<void * (*)(const char *, int *)>(reinterpret_cast<void *>(GetProcAddress(library, "HmdDriverFactory"))) : nullptr;
+#else
+	setenv("SHAUNA_FBT_SIMULATION_DIR", directory.c_str(), 1);
+	setenv("VR_OVERRIDE", SHAUNA_FBT_SIMULATION_FAKE_RUNTIME, 1);
+	void * library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+	if (not library)
+		std::puts(dlerror());
+	const auto factory = library ? reinterpret_cast<void * (*)(const char *, int *)>(dlsym(library, "HmdDriverFactory")) : nullptr;
+#endif
+	CHECK(factory);
+	if (not factory)
+		return finish();
+
+	int code = 0;
+	CHECK(not factory("IVRSomethingElse_001", &code) and code == vr::VRInitError_Init_InterfaceNotFound);
+	provider = static_cast<vr::IServerTrackedDeviceProvider *>(factory(vr::IServerTrackedDeviceProvider_Version, &code));
+	CHECK(provider);
+
+	write_settings("");
+	CHECK(provider->Init(&host) == vr::VRInitError_None);
+	wait(100ms);
+	CHECK(host.trackers.empty());
+
+	const pose head{{0.4, 0.936f * user_height, -0.3}, Eigen::Quaternionf(Eigen::AngleAxisf(0.5, Eigen::Vector3f::UnitY()))};
+	auto hand = [&](float side) {
+		const Eigen::Quaternionf orientation = head.orientation * Eigen::Quaternionf(Eigen::AngleAxisf(0.6, Eigen::Vector3f::UnitX()));
+		return pose{head.position + head.orientation * Eigen::Vector3f(side * 0.3f, -0.45, -0.3), orientation};
+	};
+	const grip_offset left_grip{{0.02, 0.03, 0.09}, {35, 5, 0}};
+	const auto right_grip = *known_grip("knuckles", 1);
+	const std::string left_model = R"({"components": {"openxr_grip": {"component_local": {"origin": [0.02, 0.03, 0.09], "rotate_xyz": [35, 5, 0]}}}})";
+	{
+		std::lock_guard lock(host.mutex);
+		auto & headset = host.devices[0];
+		headset.set(vr::Prop_DeviceClass_Int32, int32_t(vr::TrackedDeviceClass_HMD));
+		headset.set(vr::Prop_ModelNumber_String, "Visor de prueba");
+		headset.set(vr::Prop_TrackingSystemName_String, "prueba");
+		headset.set(vr::Prop_CurrentUniverseId_Uint64, universe);
+		headset.set(vr::Prop_DriverProvidedChaperoneJson_String, R"({"universes": [{"universeID": ")" + std::to_string(universe) + R"(", "standing": {"translation": [0, 1.25, 0], "yaw": 0.3}}]})");
+		headset.current = raw(head);
+
+		auto & left = host.devices[1];
+		left.set(vr::Prop_DeviceClass_Int32, int32_t(vr::TrackedDeviceClass_Controller));
+		left.set(vr::Prop_ControllerRoleHint_Int32, int32_t(vr::TrackedControllerRole_LeftHand));
+		left.set(vr::Prop_ModelNumber_String, "Mando izquierdo");
+		left.set(vr::Prop_ControllerType_String, "oculus_touch");
+		left.set(vr::Prop_RenderModelName_String, "{oculus}/rendermodels/mando_left");
+		host.resources["{oculus}/rendermodels/mando_left/mando_left.json"] = left_model;
+		left.current = controller_for(hand(-1), left_grip);
+
+		auto & other = host.devices[2];
+		other = left;
+		other.set(vr::Prop_ModelNumber_String, "Otra mano izquierda");
+		other.current.reset();
+
+		auto & right = host.devices[3];
+		right.set(vr::Prop_DeviceClass_Int32, int32_t(vr::TrackedDeviceClass_Controller));
+		right.set(vr::Prop_ControllerRoleHint_Int32, int32_t(vr::TrackedControllerRole_RightHand));
+		right.set(vr::Prop_ModelNumber_String, "Mando derecho");
+		right.set(vr::Prop_ControllerType_String, "knuckles");
+		right.set(vr::Prop_RenderModelName_String, "sin_modelo");
+		right.current = controller_for(hand(1), right_grip);
+
+		host.settings["trackers|/devices/shauna_fbt_simulation/shauna_fbt_simulation_chest"] = "TrackerRole_None";
+	}
+	if (argc > 2 and std::string_view(argv[2]) == "space_drag")
+		return test_space_drag();
+	if (argc > 2 and std::string_view(argv[2]) == "menu")
+		return test_menu();
+	wait(3s, [] { return tracked("shauna_fbt_simulation_waist"); });
+	wait(2500ms);
+
+	std::unique_lock look(host.mutex);
+	CHECK(host.trackers.size() == joints.size());
+	CHECK(host.settings["trackers|/devices/shauna_fbt_simulation/shauna_fbt_simulation_chest"] == "TrackerRole_None");
+	CHECK(host.settings["trackers|/devices/shauna_fbt_simulation/shauna_fbt_simulation_waist"] == "TrackerRole_Waist");
+	CHECK(host.settings["trackers|/devices/shauna_fbt_simulation/shauna_fbt_simulation_left_foot"] == "TrackerRole_LeftFoot");
+	CHECK(host.settings["trackers|/devices/shauna_fbt_simulation/shauna_fbt_simulation_right_knee"] == "TrackerRole_RightKnee");
+	CHECK(host.settings["trackers|/devices/shauna_fbt_simulation/shauna_fbt_simulation_right_elbow"] == "TrackerRole_RightElbow");
+	CHECK(host.written_settings == 7);
+	CHECK(std::abs(host.prediction - 0.02f) < 1e-6);
+	{
+		const auto & hip = host.devices[tracker("shauna_fbt_simulation_waist").index];
+		CHECK(hip.string(vr::Prop_ControllerType_String) == "vive_tracker_waist");
+		const auto resources = fs::path(argv[1]).parent_path().parent_path().parent_path() / "resources";
+		int found = 0;
+		for (const auto & [serial, i]: host.trackers)
+		{
+			auto exists = [&](const std::string & path) {
+				constexpr std::string_view start = "{shauna_fbt_simulation}/";
+				const bool good = path.starts_with(start) and fs::is_regular_file(resources / path.substr(start.size()));
+				CHECK(good);
+				found += good;
+			};
+			const auto & device = host.devices.at(i.index);
+			const auto model = device.string(vr::Prop_RenderModelName_String);
+			for (const char * extension: {".obj", ".mtl", ".png"})
+				exists(model + model.substr(model.rfind('/')) + extension);
+			for (auto icon: {vr::Prop_NamedIconPathDeviceOff_String, vr::Prop_NamedIconPathDeviceSearching_String, vr::Prop_NamedIconPathDeviceSearchingAlert_String, vr::Prop_NamedIconPathDeviceReady_String, vr::Prop_NamedIconPathDeviceReadyAlert_String, vr::Prop_NamedIconPathDeviceNotReady_String, vr::Prop_NamedIconPathDeviceStandby_String, vr::Prop_NamedIconPathDeviceAlertLow_String})
+				exists(device.string(icon));
+		}
+		CHECK(found == 8 * 11);
+		CHECK(hip.string(vr::Prop_SerialNumber_String) == "shauna_fbt_simulation_waist");
+		CHECK(hip.properties.at(vr::Prop_CurrentUniverseId_Uint64).data == host.devices[0].properties.at(vr::Prop_CurrentUniverseId_Uint64).data);
+	}
+	look.unlock();
+
+	settings expected_settings;
+	expected_settings.user_height = user_height;
+	expected_settings.language = "es";
+	auto expected = [&](const settings & s, const std::array<std::optional<pose>, 2> & hands) {
+		body_simulation body(directory, {});
+		body.apply(s);
+		std::optional<body_simulation::output> out;
+		for (int i = 0; i < 400; ++i)
+			out = body.update({.time = 1'000'000'000 + i * 11'111'111ll, .head = head, .hands = hands});
+		return *out;
+	};
+	auto compare = [&](const char * what, const body_simulation::output & body) {
+		float worst = 0, turned = 0;
+		for (const auto & [serial, joint]: joints)
+		{
+			CHECK(tracked(serial));
+			const auto p = tracker(serial).last;
+			const auto wanted = raw(body.joints[joint]);
+			worst = std::max(worst, (position(serial) - wanted.position).norm());
+			turned = std::max(turned, Eigen::Quaternionf(p.qRotation.w, p.qRotation.x, p.qRotation.y, p.qRotation.z).angularDistance(wanted.orientation));
+			CHECK(p.qWorldFromDriverRotation.w == 1 and p.qDriverFromHeadRotation.w == 1);
+		}
+		std::printf("%s: el tracker que más se aparta está a %.2f mm y %.2f grados\n", what, worst * 1000, turned * 57.29578f);
+		CHECK(worst < 0.01f);
+		CHECK(turned < 0.05f);
+	};
+	const auto standing = expected(expected_settings, {hand(-1), hand(1)});
+	compare("de pie", standing);
+	CHECK(position("shauna_fbt_simulation_left_foot").y() + origin < 0.2f and position("shauna_fbt_simulation_left_foot").y() + origin > -0.05f);
+	CHECK(position("shauna_fbt_simulation_waist").y() + origin > 0.7f);
+	const auto wrong = expected(expected_settings, {pose{head.position + (controller_for(hand(-1), left_grip).position + Eigen::Vector3f(0, origin, 0) - head.position), controller_for(hand(-1), left_grip).orientation}, hand(1)});
+	CHECK((wrong.joints[body_solver::left_elbow].position - standing.joints[body_solver::left_elbow].position).norm() > 0.02f);
+
+	const int before = tracker("shauna_fbt_simulation_waist").updates;
+	wait(2s);
+	const float rate = (tracker("shauna_fbt_simulation_waist").updates - before) / 2.f;
+	std::printf("%.1f poses por segundo\n", rate);
+	CHECK(rate > 60 and rate < 95);
+
+	const auto place = position("shauna_fbt_simulation_waist");
+	{
+		std::lock_guard lock(host.mutex);
+		host.devices[0].current.reset();
+	}
+	wait(500ms);
+	CHECK(tracked("shauna_fbt_simulation_waist"));
+	wait(1200ms);
+	CHECK(not tracked("shauna_fbt_simulation_waist"));
+	CHECK(tracker("shauna_fbt_simulation_waist").last.deviceIsConnected);
+	CHECK((position("shauna_fbt_simulation_waist") - place).norm() < 0.01f);
+	{
+		std::lock_guard lock(host.mutex);
+		host.devices[0].current = raw(head);
+	}
+	wait(1s, [] { return tracked("shauna_fbt_simulation_waist"); });
+	CHECK(tracked("shauna_fbt_simulation_waist"));
+
+	{
+		std::lock_guard lock(host.mutex);
+		host.devices[1].current.reset();
+	}
+	wait(600ms);
+	CHECK(tracked("shauna_fbt_simulation_left_elbow"));
+	{
+		std::lock_guard lock(host.mutex);
+		host.devices[1].current = controller_for(hand(-1), left_grip);
+	}
+
+	write_settings(R"(, "trackers": {"feet": false, "elbows": false})");
+	wait(2s, [] { return not tracked("shauna_fbt_simulation_left_foot"); });
+	wait(100ms);
+	CHECK(not tracker("shauna_fbt_simulation_left_foot").last.deviceIsConnected);
+	CHECK(not tracker("shauna_fbt_simulation_right_elbow").last.deviceIsConnected);
+	CHECK(tracked("shauna_fbt_simulation_waist") and tracked("shauna_fbt_simulation_left_knee"));
+
+	write_settings(R"(, "trackers": )");
+	wait(1300ms);
+	CHECK(tracked("shauna_fbt_simulation_waist") and not tracked("shauna_fbt_simulation_left_foot"));
+	CHECK(logged("Hay un error en los ajustes"));
+
+	{
+		std::lock_guard lock(host.mutex);
+		host.devices[3].current = controller_for(hand(1), {{0, 0, 0.05f}, {45, 0, 0}});
+	}
+	write_settings(R"(, "advanced": {"grip": {"right": {"position": [0, 0, 0.05], "rotation": [45, 0, 0]}}})");
+	wait(2s, [] { return tracked("shauna_fbt_simulation_left_foot"); });
+	wait(2500ms);
+	compare("con el agarre de los ajustes", standing);
+
+	write_settings(R"(, "enabled": false)");
+	wait(2s, [] { return not tracked("shauna_fbt_simulation_waist"); });
+	wait(100ms);
+	CHECK(not tracker("shauna_fbt_simulation_waist").last.deviceIsConnected);
+
+	{
+		char answer[256];
+		auto * driver = tracker("shauna_fbt_simulation_waist").driver;
+		driver->DebugRequest("feet 3", answer, sizeof(answer));
+		CHECK(std::strstr(answer, "\"feet\": 3"));
+		driver->DebugRequest("feet 9", answer, sizeof(answer));
+		CHECK(std::strstr(answer, "\"feet\": 3"));
+		char tiny[4];
+		driver->DebugRequest("status", tiny, sizeof(tiny));
+		CHECK(std::strlen(tiny) == 3);
+		driver->DebugRequest("feet 0", answer, sizeof(answer));
+	}
+
+	for (auto & [_, i]: host.trackers)
+		i.driver->Deactivate();
+	provider->Cleanup();
+	CHECK(logged("Visor: Visor de prueba (prueba)"));
+	CHECK(logged("El suelo de SteamVR está a -1.25 m"));
+	CHECK(logged("Mano izquierda: Mando izquierdo (oculus_touch); pose de agarre: la del modelo del mando"));
+	CHECK(logged("Mano derecha: Mando derecho (knuckles); pose de agarre: la de la tabla de mandos conocidos"));
+	CHECK(logged("Mano derecha: Mando derecho (knuckles); pose de agarre: la de los ajustes"));
+	CHECK(not logged("Otra mano izquierda"));
+	std::ifstream file(directory / "log.txt", std::ios::binary);
+	std::stringstream content;
+	content << file.rdbuf();
+	file.close();
+	CHECK(content.str().find("Visor de prueba") != std::string::npos);
+
+	host.trackers.clear();
+	host.written_settings = 0;
+	host.rejected = "shauna_fbt_simulation_chest";
+	write_settings("");
+	CHECK(provider->Init(&host) == vr::VRInitError_None);
+	wait(3s, [] { return tracked("shauna_fbt_simulation_right_elbow"); });
+	CHECK(host.trackers.size() == joints.size() - 1);
+	CHECK(host.written_settings == 0);
+	CHECK(fs::exists(directory / "log-previous.txt"));
+
+	{
+		std::lock_guard lock(host.mutex);
+		host.devices.erase(1);
+		host.devices.erase(2);
+		for (int i: {3, 4})
+		{
+			auto & wand = host.devices[i == 3 ? 3 : 40];
+			wand.set(vr::Prop_DeviceClass_Int32, int32_t(vr::TrackedDeviceClass_Controller));
+			wand.set(vr::Prop_ControllerRoleHint_Int32, int32_t(vr::TrackedControllerRole_Invalid));
+			wand.set(vr::Prop_ControllerType_String, "vive_controller");
+			wand.set(vr::Prop_ModelNumber_String, i == 3 ? "Vara derecha" : "Vara izquierda");
+			wand.set(vr::Prop_RenderModelName_String, "vara");
+			wand.current = controller_for(hand(i == 3 ? 1 : -1), *known_grip("vive_controller", 0));
+		}
+		host.log.clear();
+	}
+	wait(2500ms);
+	CHECK(logged("Mano derecha: Vara derecha"));
+	CHECK(logged("Mano izquierda: Vara izquierda"));
+
+	for (auto & [_, i]: host.trackers)
+		i.driver->Deactivate();
+	provider->Cleanup();
+	if (failures)
+		std::puts(host.log.c_str());
+
+	std::error_code ec;
+	fs::remove_all(directory, ec);
+	return finish();
+}

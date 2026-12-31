@@ -1,0 +1,102 @@
+html, body { height: 100%; }
+body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 430px); overflow: hidden; background: var(--ground); font-size: 16px; }
+#scene { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
+#view { position: relative; overflow: hidden; }
+canvas.stage { touch-action: none; }
+#dots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dot { pointer-events: all; cursor: move; touch-action: none; outline: none; }
+.dot .mark { fill: #fff; stroke: var(--ink); stroke-width: 3; }
+.dot.on .mark, .dot:hover .mark { fill: var(--purple); stroke: #fff; }
+.dot:focus-visible .mark { stroke: var(--ink); stroke-width: 5; }
+#scene .brand { position: absolute; z-index: 2; left: 22px; top: 18px; }
+#views { position: absolute; right: 18px; top: 18px; }
+#views button { background: #fff; }
+#views button:hover { background: var(--lilac); }
+#warning { position: absolute; left: 22px; bottom: 16px; max-width: 320px; padding: 10px 14px; border-radius: 10px; background: #fff; font-weight: 600; line-height: 1.35; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+#warning.on { opacity: 1; }
+#time { background: #fff; margin: 0 18px 18px; border-radius: 16px; padding: 12px 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: center; }
+#play { width: 56px; height: 56px; border-radius: 50%; background: var(--purple); color: #fff; display: grid; place-items: center; }
+#play:hover:not(:disabled) { background: var(--deep); }
+#play svg { width: 24px; height: 24px; fill: currentColor; }
+#frames { display: flex; gap: 8px; overflow-x: auto; padding: 4px; scrollbar-width: thin; }
+#frames button { position: relative; flex: none; width: 84px; height: 74px; border-radius: 10px; background: var(--lilac); overflow: hidden; padding: 0; }
+#frames button:hover { background: #e6ddf6; }
+#frames button[aria-pressed='true'] { box-shadow: inset 0 0 0 3px var(--purple); }
+#frames canvas { width: 100%; height: 100%; display: block; }
+#frames i { position: absolute; left: 8px; top: 5px; font-style: normal; font-weight: 700; font-size: 13px; line-height: 1.2; }
+#frames .add { color: var(--purple); font-size: 30px; font-weight: 500; line-height: 1; }
+#clock { height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+#clock i { display: block; height: 100%; width: 0; background: var(--purple); }
+#sum { font-size: 14px; color: var(--soft); text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#panel { background: var(--paper); display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+#controls { flex: 1; overflow-y: auto; padding: 22px 26px 26px; display: flex; flex-direction: column; gap: 18px; }
+#controls h1 { font-size: 28px; }
+#controls h2 { font-size: 17px; letter-spacing: 0; }
+#controls > p, #controls section > p { color: var(--soft); }
+#controls section { display: grid; gap: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
+.heading { display: flex; align-items: center; gap: 4px; }
+.heading h1 { margin-right: auto; }
+.heading button { width: 44px; border-radius: 10px; font-size: 22px; line-height: 1; }
+.heading button:hover:not(:disabled) { background: var(--lilac); }
+#controls .chips button { padding: 7px 12px 7px 8px; }
+#controls .chips.plain button { padding: 8px 14px; }
+.field { display: grid; gap: 6px; }
+.field b { font-weight: 650; }
+.field input, .field select, textarea { width: 100%; min-height: 46px; padding: 0 12px; border: 1.5px solid #8d83a3; border-radius: 10px; background: #fff; }
+textarea { padding: 12px; resize: vertical; font: 14px/1.5 ui-monospace, 'Cascadia Code', 'Adwaita Mono', Menlo, monospace; }
+.bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
+.bar output { font-weight: 750; color: var(--purple); font-variant-numeric: tabular-nums; }
+.bar small { grid-column: 1 / -1; color: var(--soft); font-size: 14px; line-height: 1.35; }
+.bar input { grid-column: 1 / -1; width: 100%; }
+input[type='range'] { appearance: none; height: 44px; margin: 0; background: none; cursor: pointer; }
+input[type='range']::-webkit-slider-runnable-track { height: 10px; border-radius: 9px; background: linear-gradient(var(--purple), var(--purple)) 0 / var(--v, 50%) 100% no-repeat, var(--line); }
+input[type='range']::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; margin-top: -9px; border-radius: 50%; background: #fff; border: 6px solid var(--purple); }
+input[type='range']::-moz-range-track { height: 10px; border-radius: 9px; background: var(--line); }
+input[type='range']::-moz-range-progress { height: 10px; border-radius: 9px; background: var(--purple); }
+input[type='range']::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 6px solid var(--purple); }
+.switch { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; cursor: pointer; }
+.switch b, .switch small { display: block; }
+.switch small { color: var(--soft); font-size: 14px; line-height: 1.35; }
+input[type='checkbox'] { appearance: none; flex: none; position: relative; width: 52px; height: 30px; margin: 7px 0; border-radius: 30px; background: #8d83a3; cursor: pointer; transition: background 0.2s; }
+input[type='checkbox']::before { content: ''; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: translate 0.2s; }
+input[type='checkbox']:checked { background: var(--purple); }
+input[type='checkbox']:checked::before { translate: 22px 0; }
+#bottom { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 14px 20px 18px; border-top: 1px solid var(--line); }
+#bottom .button { margin-left: auto; }
+dialog { width: min(600px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 0; border-radius: 18px; color: var(--ink); }
+dialog::backdrop { background: #1f163399; }
+dialog form { display: grid; gap: 16px; padding: 24px 26px; }
+dialog h2 { font-size: 26px; }
+dialog p { color: var(--soft); }
+dialog .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+dialog .row .close { margin-left: auto; }
+dialog .state { color: var(--ink); font-weight: 650; }
+.message { display: grid; gap: 8px; padding: 18px 20px; border-radius: 14px; background: var(--night); color: #e9e6f0; line-height: 1.45; }
+.message .name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; color: #fff; overflow-wrap: anywhere; }
+.message .name img { width: 28px; height: 28px; border-radius: 7px; }
+.message .name span:last-child:not(:first-of-type) { font-weight: 500; font-size: 16px; color: #cfc9dc; }
+.message small { font-size: 15px; color: #bdb6cc; }
+.message pre { margin: 2px 0 0; padding: 12px 14px; max-height: 130px; overflow: auto; border-radius: 8px; background: #11131a; color: #cbbdf0; font: 13px/1.5 ui-monospace, 'Cascadia Code', 'Adwaita Mono', Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#failure { position: absolute; inset: 0; display: grid; place-items: center; padding: 32px; font-weight: 650; text-align: center; }
+@media (max-width: 860px) {
+	html, body { height: auto; }
+	body { display: block; overflow: auto; background: var(--paper); }
+	#scene { position: sticky; top: 0; z-index: 3; height: 56svh; background: var(--ground); box-shadow: 0 6px 18px #1f163322; }
+	#scene .brand { left: 12px; top: 8px; }
+	#scene .brand span { display: none; }
+	#views { right: 10px; top: 10px; gap: 4px; }
+	#views button { padding: 6px 10px; font-size: 15px; }
+	#warning { left: 12px; right: 12px; bottom: 8px; max-width: none; }
+	#time { margin: 0 8px 8px; padding: 6px 8px; gap: 2px 8px; }
+	#play { width: 48px; height: 48px; }
+	#frames button { width: 64px; height: 56px; }
+	#panel { height: auto; overflow: visible; }
+	#controls { padding: 18px 16px 24px; overflow: visible; }
+	#bottom { position: sticky; bottom: 0; z-index: 2; flex-wrap: nowrap; gap: 2px; background: #fff; padding: 10px 12px; }
+	#bottom button { padding: 8px 10px; font-size: 15.5px; white-space: nowrap; }
+	#bottom .button { padding: 10px 18px; }
+	dialog form { padding: 20px 18px; }
+}
+@media (max-height: 560px) and (max-width: 860px) {
+	#scene { height: 80svh; }
+}

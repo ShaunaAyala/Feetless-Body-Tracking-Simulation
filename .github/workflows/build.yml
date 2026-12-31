@@ -1,0 +1,60 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-24.04
+            compiler: g++-14
+          - name: windows
+            os: windows-latest
+            compiler: ''
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.compiler && format('-DCMAKE_CXX_COMPILER={0}', matrix.compiler) || '' }}
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 4
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shauna_fbt_simulation-${{ matrix.name }}
+          path: build/shauna_fbt_simulation*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          for name in linux windows; do
+            (cd "packages/shauna_fbt_simulation-$name" && zip -qr "../../shauna_fbt_simulation-$name.zip" shauna_fbt_simulation)
+          done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "FBT Simulation ${TAG#v}" --generate-notes --prerelease shauna_fbt_simulation-linux.zip shauna_fbt_simulation-windows.zip

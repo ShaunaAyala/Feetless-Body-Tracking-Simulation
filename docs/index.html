@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBT Simulation</title>
+<meta name="description" content="Body trackers for SteamVR, worked out from your headset and controllers. Includes a creator of poses and animations.">
+<link rel="canonical" href="https://shaunaayala.github.io/Feetless-Body-Tracking-Simulation/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FBT Simulation">
+<meta property="og:title" content="FBT Simulation">
+<meta property="og:description" content="Body trackers for SteamVR, worked out from your headset and controllers. Includes a creator of poses and animations.">
+<meta property="og:url" content="https://shaunaayala.github.io/Feetless-Body-Tracking-Simulation/">
+<meta property="og:image" content="https://shaunaayala.github.io/Feetless-Body-Tracking-Simulation/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="A figure with a headset, two controllers and simulated body trackers, standing and sitting">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#d6c8f2">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/site.css">
+<link rel="stylesheet" href="css/home.css">
+<link rel="modulepreload" href="js/doll.js">
+<script type="module" src="js/home.js"></script>
+</head>
+<body>
+<header class="hero">
+	<canvas class="stage" id="stage" role="img" data-label="demo.label"></canvas>
+	<div class="top">
+		<a class="brand" href="./"><img src="icon.svg" alt="">FBT Simulation</a>
+		<nav>
+			<a class="quiet optional" href="create.html" data-t="nav.create">Pose creator</a>
+			<a class="quiet optional" href="#install" data-t="nav.install">Install</a>
+			<a class="quiet optional" data-link="repository" data-t="nav.code" hidden>Code</a>
+			<a class="quiet" data-link="discord" data-t="nav.discord" hidden>Discord</a>
+			<button class="quiet" data-language data-t="language">Español</button>
+		</nav>
+	</div>
+	<div class="words">
+		<h1 data-t="hero.title">Body trackers for SteamVR, without wearing any</h1>
+		<p data-t="hero.text">FBT Simulation works out where your hips, chest, knees, feet and elbows are from the way your headset and controllers move, and gives them to SteamVR as trackers.</p>
+		<div class="actions">
+			<a class="button" href="create.html" data-t="hero.create">Create a pose</a>
+			<a class="quiet" href="#install" data-t="hero.install">How to install it</a>
+		</div>
+	</div>
+	<div class="demo"><div class="chips" id="demo" role="group" data-label="hero.try"></div></div>
+	<p class="notice" id="notice" role="status" hidden></p>
+</header>
+<main>
+	<section class="band">
+		<div class="inner">
+			<h2 data-t="poses.title">Choose how you sit and lie down</h2>
+			<p class="lead" data-t="poses.text">Each posture has its own poses. Pick one to change it in the creator, or make yours from zero.</p>
+			<div class="chips" id="postures" role="group" data-label="postures"></div>
+			<div class="poses" id="poses"></div>
+		</div>
+	</section>
+	<section class="band share">
+		<div class="inner">
+			<div class="text">
+				<h2 data-t="share.title">Send your pose to a friend</h2>
+				<p class="lead" data-t="share.text">The creator copies a message that is ready for Discord.</p>
+				<a class="button" href="create.html" data-t="hero.create">Create a pose</a>
+			</div>
+			<div class="message">
+				<div class="name"><img src="emoji/fbt_floor.svg" alt=""><img src="emoji/fbt_animated.svg" alt=""><span data-t="share.sample">Restless legs</span></div>
+				<small data-t="share.kind">Floor · 3 frames, 2.4 s</small>
+				<pre id="sample"></pre>
+			</div>
+		</div>
+	</section>
+	<section class="band" id="install">
+		<div class="inner">
+			<h2 data-t="install.title">How to install it</h2>
+			<p id="download"><a class="button" data-link="download" data-t="install.download" hidden>Download</a><span class="lead" id="waiting" data-t="install.waiting">The download is not published yet.</span></p>
+			<ol class="steps">
+				<li><span data-rich="install.1"></span></li>
+				<li><span data-rich="install.2"></span></li>
+				<li><span data-rich="install.3"></span></li>
+				<li><span data-rich="install.4"></span></li>
+				<li><span data-rich="install.5"></span></li>
+			</ol>
+			<h3 data-t="install.folder">Settings folder</h3>
+			<dl class="folder">
+				<dt>Windows</dt><dd><code>%APPDATA%\shauna.fbt.simulation</code></dd>
+				<dt>Linux</dt><dd><code>~/.config/shauna.fbt.simulation</code></dd>
+			</dl>
+		</div>
+	</section>
+	<section class="band limits">
+		<div class="inner">
+			<h2 data-t="limits.title">Before you try it</h2>
+			<div class="three">
+				<div><h3 data-t="limits.1.title">It guesses</h3><p data-t="limits.1.text"></p></div>
+				<div><h3 data-t="limits.2.title">It is an early version</h3><p data-t="limits.2.text"></p></div>
+				<div><h3 data-t="limits.3.title">It is free software</h3><p data-t="limits.3.text"></p></div>
+			</div>
+		</div>
+	</section>
+</main>
+<footer>
+	<span>FBT Simulation</span>
+	<a href="https://www.gnu.org/licenses/gpl-3.0.html" data-t="foot.license">GPL-3 license</a>
+	<a data-link="repository" data-t="nav.code" hidden>Code</a>
+	<a data-link="discord" data-t="nav.discord" hidden>Discord</a>
+	<p id="credits" hidden></p>
+</footer>
+</body>
+</html>
