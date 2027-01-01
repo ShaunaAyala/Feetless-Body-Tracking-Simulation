@@ -35,7 +35,10 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel 4
       - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure --parallel 4
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 4 --output-junit results.xml
+      - name: Failed tests
+        if: failure()
+        run: python .github/failures.py build/results.xml
       - uses: actions/upload-artifact@v7
         with:
           name: shauna_fbt_simulation-${{ matrix.name }}
