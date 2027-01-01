@@ -1,13 +1,16 @@
 #include "openvr_stand_ins.h"
 #include "shauna/fbt/simulation/core/platform.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <glm/glm.hpp>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -204,6 +207,9 @@ struct debug : stand_in::debug
 struct inputs : stand_in::input
 {
 	bool from_file = false;
+	std::string written;
+	std::chrono::steady_clock::time_point since;
+	bool seen = false, given = false;
 	std::string pressed[2];
 	bool none = false;
 	int frame = 0;
@@ -238,9 +244,34 @@ struct inputs : stand_in::input
 			return vr::VRInputError_InvalidParam;
 		if (from_file)
 		{
-			std::ifstream file(shauna::fbt::simulation::platform::data_directory() / "press.txt");
+			const auto directory = shauna::fbt::simulation::platform::data_directory();
+			const auto now = std::chrono::steady_clock::now();
+			std::stringstream text;
+			text << std::ifstream(directory / "press.txt").rdbuf();
+			if (text.str().ends_with('\n') and text.str() != written)
+			{
+				written = text.str();
+				since = now;
+				seen = given = false;
+			}
+			bool last = true;
+			std::istringstream lines(written);
 			for (auto & i: pressed)
-				std::getline(file, i);
+			{
+				std::getline(lines, i);
+				for (int step = int((now - since) / std::chrono::milliseconds(60)); i.contains('>'); --step)
+				{
+					if (step <= 0)
+					{
+						last = false;
+						i.resize(i.find('>'));
+						break;
+					}
+					i.erase(0, i.find('>') + 1);
+				}
+			}
+			if (std::exchange(given, last) and last and not std::exchange(seen, true))
+				std::ofstream(directory / "seen.txt", std::ios::binary) << written;
 			dashboard_open = pressed[0].contains('M');
 			none = pressed[0].contains('N');
 			return vr::VRInputError_None;

@@ -1,5 +1,6 @@
 #!/bin/bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "::error title=linux.sh::line $LINENO: $BASH_COMMAND"' ERR
 version=$(sed -n 's/^	VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt)
 file=shauna_fbt_simulation-linux.zip
 
@@ -9,4 +10,7 @@ if grep -qx "$file" <<< "$assets"; then
 fi
 chmod +x shauna_fbt_simulation/bin/linux64/shauna_fbt_simulation_*
 zip -qr "$file" shauna_fbt_simulation
-gh release upload "v$version" "$file" --repo "$GITHUB_REPOSITORY"
+if ! answer=$(gh release upload "v$version" "$file" --repo "$GITHUB_REPOSITORY" 2>&1); then
+	echo "::error title=gh::$answer"
+	exit 1
+fi

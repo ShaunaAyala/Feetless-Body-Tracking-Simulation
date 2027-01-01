@@ -301,6 +301,8 @@ bool dragger::wants_to_drag(const settings & current, int64_t now)
 			drag_on = not drag_on;
 		drag_turned.reset();
 	}
+	else if (not down)
+		drag_turned.reset();
 	return drag_on;
 }
 

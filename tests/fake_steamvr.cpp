@@ -693,9 +693,17 @@ int test_legs()
 			}
 		}
 	});
-	auto press = [](const std::string & left, const std::string & right = {}, std::chrono::milliseconds time = 150ms) {
-		CHECK(platform::replace_file(directory / "press.txt", left + "\n" + right + "\n", false));
-		wait(time);
+	auto press = [](const std::string & left, const std::string & right = {}) {
+		const std::string buttons = left + "\n" + right + "\n";
+		CHECK(platform::replace_file(directory / "press.txt", buttons, false));
+		auto seen = [&] {
+			std::stringstream text;
+			text << std::ifstream(directory / "seen.txt", std::ios::binary).rdbuf();
+			return text.str() == buttons;
+		};
+		wait(10s, seen);
+		CHECK(seen());
+		wait(150ms);
 	};
 	auto read = [](const char * name) {
 		std::stringstream text;
@@ -798,8 +806,7 @@ int test_legs()
 	};
 	write_settings(R"(, "space_drag": {"enabled": true})");
 	wait(2500ms);
-	press("", "S", 60ms);
-	press("", "TS");
+	press("", "S>TS");
 	press("");
 	CHECK(times() == 1);
 	press("", "TS");
@@ -857,8 +864,7 @@ int test_legs()
 	CHECK(times() == before + 1);
 	press("", "TS");
 	press("");
-	press("", "S", 60ms);
-	press("", "TS");
+	press("", "S>TS");
 	press("");
 	CHECK(times() == before + 2);
 	wait(500ms);
@@ -869,6 +875,20 @@ int test_legs()
 	CHECK(times() == before + 3);
 	press("", "TS");
 	press("");
+	press("", "S");
+	press("");
+	wait(500ms);
+	press("", "TS>>TS");
+	press("");
+	CHECK(times() == before + 4);
+	press("", "TS");
+	press("");
+	press("", "S");
+	press("");
+	wait(500ms);
+	press("", "TS");
+	press("");
+	CHECK(times() == before + 4);
 
 	write_settings(R"(, "advanced": {"local_connection": false}, "buttons": {"legs": "grip + a"})");
 	wait(2500ms);
