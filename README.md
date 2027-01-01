@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="https://shaunaayala.github.io/Feetless-Body-Tracking-Simulation/#download"><img src="media/download.png" alt="Download for Windows" height="44"></a>&nbsp;
   <a href="https://ko-fi.com/shaunaayala"><img src="media/kofi.png" alt="Support me on Ko-fi" height="44"></a>
 </p>
 
