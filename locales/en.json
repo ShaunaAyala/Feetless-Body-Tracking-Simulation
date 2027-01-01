@@ -276,7 +276,7 @@
 	"menu.donate": "Donate",
 	"menu.donate.title": "Hi, I'm Shauna",
 	"menu.donate.about": "FBT Simulation is free. If you like it and want to support me, you can donate here.",
-	"menu.donate.card": "PayPal or card",
+	"menu.donate.card": "PayPal or Card",
 	"menu.donate.alias": "Alias: {}",
 	"menu.donate.trc20": "TRC20 network (Tron)",
 	"menu.donate.litecoin": "Litecoin network",

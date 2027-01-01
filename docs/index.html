@@ -34,14 +34,15 @@
 			<a class="quiet optional" data-link="repository" data-t="nav.code" hidden>Code</a>
 			<a class="quiet" data-link="discord" data-t="nav.discord" hidden>Discord</a>
 			<button class="quiet" data-language data-t="language">Español</button>
+			<button class="button warm" data-donate><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21C-3 11 4 2 12 7.5C20 2 27 11 12 21Z"/></svg><span data-t="donate">Donate</span></button>
 		</nav>
 	</div>
 	<div class="words">
 		<h1 data-t="hero.title">Body trackers for SteamVR, without wearing any</h1>
 		<p data-t="hero.text">FBT Simulation works out where your hips, chest, knees, feet and elbows are from the way your headset and controllers move, and gives them to SteamVR as trackers.</p>
 		<div class="actions">
-			<a class="button" href="create.html" data-t="hero.create">Create a pose</a>
-			<a class="quiet" href="#install" data-t="hero.install">How to install it</a>
+			<a class="button" href="https://github.com/ShaunaAyala/Feetless-Body-Tracking-Simulation/releases" data-download data-t="download.windows">Download for Windows</a>
+			<a class="quiet" href="create.html" data-t="hero.create">Create a pose</a>
 		</div>
 	</div>
 	<div class="demo"><div class="chips" id="demo" role="group" data-label="hero.try"></div></div>
@@ -83,7 +84,7 @@
 	<section class="band" id="install">
 		<div class="inner">
 			<h2 data-t="install.title">How to install it</h2>
-			<p id="download"><a class="button" data-link="download" data-t="install.download" hidden>Download</a><span class="lead" id="waiting" data-t="install.waiting">The download is not published yet.</span></p>
+			<p id="download"><a class="button" href="https://github.com/ShaunaAyala/Feetless-Body-Tracking-Simulation/releases" data-download data-t="download.windows">Download for Windows</a><span class="lead" id="release" role="status"></span></p>
 			<ol class="steps">
 				<li><span data-rich="install.1"></span></li>
 				<li><span data-rich="install.2"></span></li>
@@ -114,7 +115,47 @@
 	<a href="https://www.gnu.org/licenses/gpl-3.0.html" data-t="foot.license">GPL-3 license</a>
 	<a data-link="repository" data-t="nav.code" hidden>Code</a>
 	<a data-link="discord" data-t="nav.discord" hidden>Discord</a>
+	<button data-donate data-t="donate">Donate</button>
 	<p id="credits" hidden></p>
 </footer>
+<dialog id="donate" aria-labelledby="donate-title">
+	<div class="panel">
+		<button class="close" data-close data-label="donate.close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+		<div class="hello">
+			<img src="img/donate/photo.png" alt="" width="84" height="84">
+			<div>
+				<h2 id="donate-title" data-t="donate.title">Hi, I'm Shauna</h2>
+				<p data-t="donate.about">FBT Simulation is free. If you like it and want to support me, you can donate here.</p>
+			</div>
+		</div>
+		<ul>
+			<li>
+				<img src="img/donate/paypal-card.svg" alt="" width="48" height="48">
+				<h3><span data-t="donate.card">PayPal or Card</span><small><span>Ko-fi</span></small></h3>
+				<p>ko-fi.com/shaunaayala</p>
+				<a class="button warm" href="https://ko-fi.com/shaunaayala" target="_blank" rel="noopener" data-t="donate.open">Open</a>
+			</li>
+			<li>
+				<img src="img/donate/transfer.svg" alt="" width="48" height="48">
+				<h3><span>Mercado Pago</span><small><span>Argentina</span></small></h3>
+				<p>Alias: Shauna.Lemon</p>
+				<button class="button" data-copy="Shauna.Lemon" data-t="donate.copy">Copy</button>
+			</li>
+			<li>
+				<img src="img/donate/usdt.svg" alt="" width="48" height="48">
+				<h3><span>USDT</span><small><img src="img/donate/tron.svg" alt="" width="16" height="16"><span data-t="donate.trc20">TRC20 network (Tron)</span></small></h3>
+				<p>TXDyZBUVs1srqahoh8EWkYc7v99ShuG1ka</p>
+				<button class="button" data-copy="TXDyZBUVs1srqahoh8EWkYc7v99ShuG1ka" data-t="donate.copy">Copy</button>
+			</li>
+			<li>
+				<img src="img/donate/ltc.svg" alt="" width="48" height="48">
+				<h3><span>LTC</span><small><img src="img/donate/ltc.svg" alt="" width="16" height="16"><span data-t="donate.litecoin">Litecoin network</span></small></h3>
+				<p>ltc1q8czhy8k9k6a2l4jptt9c7exu39fnvsxn3lz86x</p>
+				<button class="button" data-copy="ltc1q8czhy8k9k6a2l4jptt9c7exu39fnvsxn3lz86x" data-t="donate.copy">Copy</button>
+			</li>
+		</ul>
+		<p class="warning" data-t="donate.network">Send each coin only through the network shown. Through another one, the money is lost.</p>
+	</div>
+</dialog>
 </body>
 </html>

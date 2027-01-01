@@ -151,27 +151,27 @@ bool widgets::heart(const std::string & id, float x, float y, float width, float
 	ImGui::SetCursorScreenPos(at(x, y));
 	const bool pressed = ImGui::InvisibleButton(id.c_str(), {width * s, height * s});
 	const float over = soften(ImGui::GetItemID(), ImGui::IsItemHovered());
-	box(x, y, width, height, mix(colors::coral, colors::coral_over, over), height / 2);
+	box(x, y, width, height, mix(colors::coral, colors::coral_over, over), 10);
 	const ImU32 color = colors::paper;
-	const float half = 8, middle_x = x + height / 2 + 3, top = y + height / 2 - 2;
+	const float half = 8, middle_x = x + 24, top = y + height / 2 - 2;
 	const ImVec2 bottom = at(middle_x, top + 10), dip = at(middle_x, top - 2);
 	list->PathLineTo(bottom);
 	list->PathBezierCubicCurveTo(at(middle_x - half * 1.9f, top + 1), at(middle_x - half * .9f, top - 9), dip, 16);
-	list->PathFillConvex(color);
-	list->PathLineTo(dip);
 	list->PathBezierCubicCurveTo(at(middle_x + half * .9f, top - 9), at(middle_x + half * 1.9f, top + 1), bottom, 16);
-	list->PathFillConvex(color);
+	list->_Path.pop_back();
+	list->PathFillConcave(color);
 	write(middle_x + half + 7, y + (height - text_height(label, 17, true, 0)) / 2, width, label, 17, color, true);
 	return pressed;
 }
 
-float widgets::tag(float x, float y, std::string_view text, const std::string & icon)
+float widgets::tag(float x, float middle, std::string_view text, const std::string & icon)
 {
-	const float left = icon.empty() ? 9 : 24, width = left + std::ceil(measure(text, 13, true)) + 9;
-	box(x, y, width, 22, colors::paper, 11);
+	constexpr float height = 22, size = 13;
+	const float left = icon.empty() ? 9 : 24, width = left + std::ceil(measure(text, size, true)) + 9;
+	box(x, middle - height / 2, width, height, colors::lilac_over, height / 2);
 	if (not icon.empty())
-		picture(icon, x + 3, y + 3, 16, 16);
-	write(x + left, y + (22 - text_height(text, 13, true, 0)) / 2, width, text, 13, colors::ink, true);
+		picture(icon, x + 3, middle - 8, 16, 16);
+	write(x + left, middle - size * letters_middle, width, text, size, colors::deep, true);
 	return width;
 }
 

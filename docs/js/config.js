@@ -1,6 +1,5 @@
 export const config = {
 	repository: 'https://github.com/ShaunaAyala/Feetless-Body-Tracking-Simulation',
-	download: '',
 	discord: '',
 	site: 'https://shaunaayala.github.io/Feetless-Body-Tracking-Simulation/create.html',
 	emoji: {

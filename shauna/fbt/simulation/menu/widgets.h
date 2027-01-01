@@ -43,6 +43,8 @@ enum class sign
 	power,
 };
 
+inline constexpr float letters_middle = .54f;
+
 class widgets
 {
 	painter & paint;
@@ -62,7 +64,7 @@ public:
 	float write(float x, float y, float width, std::string_view text, float size = 16, ImU32 color = colors::ink, bool bold = false, float align = 0);
 	float measure(std::string_view text, float size, bool bold) const;
 	float text_height(std::string_view text, float size, bool bold, float width) const;
-	float tag(float x, float y, std::string_view text, const std::string & icon = {});
+	float tag(float x, float middle, std::string_view text, const std::string & icon = {});
 	bool picture(const std::string & name, float x, float y, float width, float height, float fade = 1);
 
 	bool button(const std::string & id, float x, float y, float width, float height, std::string_view label, look = look::main, bool enabled = true);

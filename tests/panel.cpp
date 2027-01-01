@@ -200,7 +200,7 @@ void draw_pages()
 	s.save("11-controllers");
 	s.menu.show(panel::home);
 	s.frames(5);
-	s.click(70, 100);
+	s.click(300, 630);
 	s.save("18-donate");
 	s.now.current.language = "es";
 	s.click(681, 428);
@@ -217,7 +217,7 @@ void draw_pages()
 	inside_steamvr.now.current.enabled = false;
 	inside_steamvr.frames(20);
 	inside_steamvr.save("10-apagado-en-steamvr");
-	inside_steamvr.click(70, 100);
+	inside_steamvr.click(300, 630);
 	inside_steamvr.save("19-donar-en-steamvr");
 }
 
@@ -330,7 +330,7 @@ void press_buttons()
 		{
 			s.menu.show(page);
 			s.frames(5);
-			s.click(70, 100);
+			s.click(300, 630);
 			s.copied.clear();
 			s.opened.clear();
 			for (float y: {249.f, 339.f, 428.f, 518.f})

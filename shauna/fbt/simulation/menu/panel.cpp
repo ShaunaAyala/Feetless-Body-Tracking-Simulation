@@ -94,9 +94,6 @@ void panel::left(const snapshot & now, double time)
 		title = it->second.chosen;
 	w.picture(picture_of(paint, posture, title), 0, 74, left_width, 300, on ? 1.f : .4f);
 
-	if (w.heart("donate", 24, 80, std::ceil(w.measure(text("menu.donate"), 17, true)) + 56, 42, text("menu.donate")))
-		donating = true;
-
 	std::string big, small;
 	if (current == poses)
 	{
@@ -134,6 +131,14 @@ void panel::left(const snapshot & now, double time)
 	device(w, now);
 
 	const float button_y = height - 72;
+	const float donate_width = std::ceil(w.measure(text("menu.donate"), 17, true)) + 54;
+	auto below = [&](const char * id, const std::string & label, look style, bool enabled) {
+		const float beside = room - donate_width - 10;
+		const bool fits = w.measure(label, 16, true) + 20 <= beside;
+		if (fits and w.heart("donate", 30 + beside + 10, button_y, donate_width, 48, text("menu.donate")))
+			donating = true;
+		return w.button(id, 30, button_y, fits ? beside : room, 48, label, style, enabled);
+	};
 	if (countdown > 0)
 	{
 		const int left = int(std::ceil(countdown - time));
@@ -144,7 +149,7 @@ void panel::left(const snapshot & now, double time)
 			calibrated = -(time + 3);
 			act.calibrate();
 		}
-		w.button("calibrate", 30, button_y, room, 48, format_text("menu.calibrate.count", std::max(left, 1)), look::main, false);
+		below("calibrate", format_text("menu.calibrate.count", std::max(left, 1)), look::main, false);
 		return;
 	}
 	if (calibrated < 0)
@@ -157,13 +162,13 @@ void panel::left(const snapshot & now, double time)
 	if (calibrated > 0 and time > calibrated)
 		calibrated = 0;
 	if (calibrated > 0)
-		w.button("calibrate", 30, button_y, room, 48, text("menu.calibrate.done"), look::chosen, true);
+		below("calibrate", text("menu.calibrate.done"), look::chosen, true);
 	else if (now.current.user_height <= 0)
 	{
-		if (w.button("height", 30, button_y, room, 48, text("menu.set_height")))
+		if (below("height", text("menu.set_height"), look::main, true))
 			current = body;
 	}
-	else if (w.button("calibrate", 30, button_y, room, 48, text("menu.calibrate"), look::main, live))
+	else if (below("calibrate", text("menu.calibrate"), look::main, live))
 		countdown = time + 3;
 }
 
@@ -596,7 +601,7 @@ float panel::donations_list(widgets & w, double time)
 		bool page = false;
 	};
 	const way ways[]{
-	        {"donate/card.png", text("menu.donate.card"), "Ko-fi", "", std::string(donations::page.substr(donations::page.find("//") + 2)), donations::page, true},
+	        {"donate/paypal-card.png", text("menu.donate.card"), "Ko-fi", "", std::string(donations::page.substr(donations::page.find("//") + 2)), donations::page, true},
 	        {"donate/transfer.png", "Mercado Pago", "Argentina", "", format_text("menu.donate.alias", donations::alias), donations::alias},
 	        {"donate/usdt.png", "USDT", text("menu.donate.trc20"), "donate/tron.png", std::string(donations::usdt), donations::usdt},
 	        {"donate/ltc.png", "LTC", text("menu.donate.litecoin"), "donate/ltc.png", std::string(donations::ltc), donations::ltc},
@@ -605,27 +610,29 @@ float panel::donations_list(widgets & w, double time)
 		copied.clear();
 	for (const auto & i: ways)
 	{
-		constexpr float tall = 80, icon = 46, press = 100;
+		constexpr float tall = 86, icon = 48, press = 100, title = 17, field = 32;
 		w.box(margin, y, inside, tall, colors::lilac, 14);
 		w.picture(i.icon, margin + 14, y + (tall - icon) / 2, icon, icon);
 		const float x = margin + 14 + icon + 14;
 		const bool pressable = bool(i.page ? act.open_page : act.copy);
 		const float right = margin + inside - 14, room = (pressable ? right - press - 12 : right) - x;
-		w.write(x, y + 17, room, i.title, 17, colors::ink, true);
-		w.tag(x + w.measure(i.title, 17, true) + 10, y + 16, i.tag, i.tag_icon);
-		const float size = std::min(15.f, 15 * room / w.measure(i.shown, 15, false));
-		w.write(x, y + 44 + (15 - size) / 2, 0, i.shown, size, colors::ink);
+		w.write(x, y + 13, room, i.title, title, colors::ink, true);
+		w.tag(x + w.measure(i.title, title, true) + 10, y + 13 + title * letters_middle, i.tag, i.tag_icon);
+		const float below = y + tall - 12 - field;
+		const float size = std::min(15.f, 15 * (room - 24) / w.measure(i.shown, 15, false));
+		w.box(x, below, room, field, colors::paper, 9);
+		w.write(x + 12, below + field / 2 - size * letters_middle, 0, i.shown, size, colors::ink);
 		if (not pressable)
 			;
 		else if (i.page)
 		{
-			if (w.button("open", right - press, y + 19, press, 42, text("menu.donate.open"), look::warm))
+			if (w.button("open", right - press, y + (tall - 42) / 2, press, 42, text("menu.donate.open"), look::warm))
 				act.open_page(std::string(i.value));
 		}
 		else
 		{
 			const bool done = copied == i.value;
-			if (w.button(i.icon, right - press, y + 19, press, 42, text(done ? "menu.donate.copied" : "menu.donate.copy"), done ? look::chosen : look::main))
+			if (w.button(i.icon, right - press, y + (tall - 42) / 2, press, 42, text(done ? "menu.donate.copied" : "menu.donate.copy"), done ? look::chosen : look::main))
 			{
 				act.copy(std::string(i.value));
 				copied = i.value;
