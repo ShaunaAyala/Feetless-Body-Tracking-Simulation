@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(shauna_fbt_simulation
-	VERSION 0.10.1
+	VERSION 0.10.2
 	DESCRIPTION "Feetless Body Tracking Simulation (FBT Simulation)"
 	LANGUAGES CXX
 )
@@ -21,6 +21,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 find_package(Threads REQUIRED)
 
 add_library(shauna_fbt_simulation_options INTERFACE)
