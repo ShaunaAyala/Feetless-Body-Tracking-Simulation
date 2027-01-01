@@ -446,8 +446,12 @@ void press_buttons()
 
 		s.menu.show(panel::more);
 		s.frames(5);
-		s.click(510, 408);
+		s.click(510, 461);
 		CHECK(s.reports == 1);
+		s.changes.clear();
+		s.click(904, 335);
+		CHECK((s.changes == std::vector{json{{"advanced", {{"show_in_discord", false}}}}} and not s.now.current.show_in_discord));
+		s.changes.clear();
 
 		s.now.current.user_height = 0;
 		s.menu.show(panel::home);

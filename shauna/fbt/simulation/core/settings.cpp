@@ -256,6 +256,8 @@ std::string settings::to_text() const
 	line("\t\"steamvr_menu\": " + yes(steamvr_menu) + ",");
 	comment(text("help.check_updates"), 2);
 	line("\t\"check_updates\": " + yes(check_updates) + ",");
+	comment(text("help.show_in_discord"), 2);
+	line("\t\"show_in_discord\": " + yes(show_in_discord) + ",");
 	comment(text("help.grip"), 2);
 	comment(R"("left": { "position": [0.007, -0.0018, 0.1019], "rotation": [20.6, 0, 0] })", 2);
 	line("\t\"grip\": { \"left\": " + offset(grip[0]) + ", \"right\": " + offset(grip[1]) + " }");
@@ -379,6 +381,7 @@ settings settings::parse(std::string_view text)
 	read(advanced, "local_connection", res.local_connection);
 	read(advanced, "steamvr_menu", res.steamvr_menu);
 	read(advanced, "check_updates", res.check_updates);
+	read(advanced, "show_in_discord", res.show_in_discord);
 	const auto & grip = section(advanced, "grip");
 	for (auto [side, key]: {std::pair{0, "left"}, std::pair{1, "right"}})
 	{

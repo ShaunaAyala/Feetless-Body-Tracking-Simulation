@@ -117,6 +117,7 @@ struct settings
 	bool local_connection = true;
 	bool steamvr_menu = true;
 	bool check_updates = true;
+	bool show_in_discord = true;
 
 	uint16_t vrchat_port = 9000;
 

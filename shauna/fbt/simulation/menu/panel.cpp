@@ -33,7 +33,7 @@ std::string name_of(body_posture posture)
 	return std::string(magic_enum::enum_name(posture));
 }
 
-constexpr std::string_view discord_invite = "discord.gg/exqpxj7ZhU";
+constexpr std::string_view discord_invite = names::discord_invite;
 
 std::string picture_of(painter & paint, body_posture posture, const std::string & title, bool bed = false)
 {
@@ -625,6 +625,7 @@ float panel::more_page(widgets & w, const snapshot & now)
 
 	turn("menu.updates", "menu.updates.about", c.check_updates, "advanced", "check_updates");
 	turn("menu.steamvr_menu", "menu.steamvr_menu.about", c.steamvr_menu, "advanced", "steamvr_menu");
+	turn("menu.show_in_discord", "menu.show_in_discord.about", c.show_in_discord, "advanced", "show_in_discord");
 	y += 18;
 	y += w.write(margin, y, inside, text("menu.report"), 16, colors::ink, true) + 4;
 	y += w.write(margin, y, inside, text("menu.report.about"), 14, colors::soft) + 10;

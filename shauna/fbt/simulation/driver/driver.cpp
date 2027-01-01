@@ -5,6 +5,7 @@
 #include "shauna/fbt/simulation/core/log.h"
 #include "shauna/fbt/simulation/core/names.h"
 #include "shauna/fbt/simulation/core/platform.h"
+#include "shauna/fbt/simulation/core/presence.h"
 #include "shauna/fbt/simulation/core/settings.h"
 #include "shauna/fbt/simulation/core/sound.h"
 #include "shauna/fbt/simulation/core/body_simulation.h"
@@ -371,6 +372,7 @@ void provider::run(std::stop_token stop)
 		return;
 	}
 	calibration_sound sound(platform::data_directory());
+	presence discord(names::discord_application);
 	vrchat_triggers triggers;
 	std::atomic<bool> vrchat_calibrated = false;
 	vrchat_log vrchat([&](vrchat_log::event event) {
@@ -420,6 +422,7 @@ void provider::run(std::stop_token stop)
 	auto last_head = next_frame - 1h;
 	auto next_error = next_frame;
 	auto next_status = next_frame;
+	auto next_card = next_frame;
 	vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount];
 
 	auto frame = [&](clock::time_point now) {
@@ -486,6 +489,21 @@ void provider::run(std::stop_token stop)
 		{
 			simple = next;
 			log_info(simple ? "simple.on" : "simple.off", game);
+		}
+		if (now >= next_card)
+		{
+			next_card = now + 1s;
+			std::optional<presence::card> card;
+			if (current.show_in_discord and current.enabled and not simple and known.headset)
+				card = {
+				        .title = names::display,
+				        .details = text("discord.details"),
+				        .state = headset_name(*known.headset, current.headset),
+				        .first = {text("discord.download"), names::page},
+				        .second = {text("discord.join"), "https://" + std::string(names::discord_invite)},
+				        .picture = names::discord_picture,
+				};
+			discord.show(std::move(card));
 		}
 		wanted = current.enabled and not simple ? current.trackers : 0;
 		if (feet and now.time_since_epoch() - clock::duration(feet_told) > 1s)

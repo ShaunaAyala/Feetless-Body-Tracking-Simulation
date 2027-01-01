@@ -1,9 +1,11 @@
 #include "check.h"
+#include "fake_discord.h"
 #include "http_client.h"
 #include "udp_listener.h"
 #include "shauna/fbt/simulation/driver/devices.h"
 #include "shauna/fbt/simulation/core/body_simulation.h"
 #include "shauna/fbt/simulation/core/device_names.h"
+#include "shauna/fbt/simulation/core/names.h"
 #include "shauna/fbt/simulation/core/report.h"
 #include "shauna/fbt/simulation/core/text.h"
 #include "shauna/fbt/simulation/core/vrchat_triggers.h"
@@ -1274,6 +1276,51 @@ struct simulated
 	bool unsure = false;
 };
 
+int test_discord()
+{
+	fake_discord discord(directory);
+	auto comes = [](std::chrono::milliseconds limit, const std::function<bool()> & condition) {
+		wait(limit, condition);
+		return condition();
+	};
+	const std::string others = R"(, "advanced": {"steamvr_menu": false, "show_in_discord": )";
+	write_settings(others + "false}");
+	CHECK(comes(4s, [] { return tracked("shauna_fbt_simulation_waist"); }));
+	wait(1500ms);
+	CHECK(discord.arrived() == 0);
+
+	write_settings(R"(, "advanced": {"steamvr_menu": false})");
+	CHECK(comes(4s, [&] { return discord.cards().size() == 1; }));
+	const auto heard = discord.heard();
+	CHECK(not heard.empty() and heard[0].content["client_id"] == names::discord_application);
+	auto card = [&] { const auto all = discord.cards(); return all.empty() ? nlohmann::json() : all.back(); };
+	const auto first = card();
+	CHECK(first["details"] == text("discord.details", "es") and first["state"] == "Visor de prueba");
+	CHECK(first["assets"]["large_image"] == names::discord_picture);
+	CHECK(first["buttons"].size() == 2 and first["buttons"][0]["url"] == names::page and first["buttons"][1]["url"] == "https://" + std::string(names::discord_invite));
+	for (const auto & i: first["buttons"])
+		CHECK(i["label"].get<std::string>().size() <= 32);
+	wait(1500ms);
+	CHECK(discord.cards().size() == 1);
+	CHECK(logged(text("discord.shown", "es")));
+
+	std::ofstream(directory / "settings.json", std::ios::binary) << R"({"language": "en", "height_cm": 170)" << others << "true}}";
+	CHECK(comes(8s, [&] { return card()["details"] == text("discord.details", "en"); }));
+	CHECK(card()["timestamps"] == first["timestamps"] and card()["buttons"][0]["label"] == text("discord.download", "en"));
+
+	write_settings(R"(, "enabled": false)" + others + "true}");
+	CHECK(comes(4s, [&] { return card().is_null() and discord.left() == 1; }));
+	write_settings(others + "true}");
+	CHECK(comes(8s, [&] { return discord.arrived() == 2 and not card().is_null(); }));
+	provider->Cleanup();
+	CHECK(soon([&] { return card().is_null() and discord.left() == 2; }));
+	if (failures)
+		std::puts(host.log.c_str());
+	std::error_code ec;
+	fs::remove_all(directory, ec);
+	return finish();
+}
+
 int test_headsets(const std::function<pose(float)> & hand)
 {
 	write_settings(R"(, "advanced": {"steamvr_menu": false})");
@@ -1437,7 +1484,7 @@ int main(int argc, char ** argv)
 	CHECK(provider);
 
 	const std::string_view only = argc > 2 ? argv[2] : "";
-	write_settings(only == "space_drag" ? R"(, "legs_by_hand": false)" : "");
+	write_settings(only == "space_drag" ? R"(, "legs_by_hand": false)" : only == "discord" ? R"(, "advanced": {"steamvr_menu": false, "show_in_discord": false})" : "");
 	if (only == "legs" or only == "simple" or only == "bed")
 		std::ofstream(directory / "press.txt") << "\n\n";
 	if (only == "bed")
@@ -1502,6 +1549,8 @@ int main(int argc, char ** argv)
 		return test_menu();
 	if (argc > 2 and std::string_view(argv[2]) == "calibration")
 		return test_calibration(head);
+	if (only == "discord")
+		return test_discord();
 	if (argc > 2 and std::string_view(argv[2]) == "headsets")
 		return test_headsets(hand);
 	wait(3s, [] { return tracked("shauna_fbt_simulation_waist"); });

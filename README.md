@@ -83,6 +83,8 @@ When the window opens it asks GitHub whether there is a newer version, and nothi
 
 To uninstall it on Windows, use the list of installed apps. Your settings and poses stay.
 
+**Discord:** while SteamVR is open, your Discord profile shows FBT Simulation with your headset and the time, never your posture. Turn it off in **More → Show in Discord**.
+
 ## Settings
 
 Everything in the menu, and more, is in `settings.json`. It is created the first time, with every option explained inside.

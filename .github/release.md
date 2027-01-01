@@ -11,10 +11,7 @@ Full body trackers for SteamVR, simulated from your headset and controllers.
 
 ## New
 
-- **Bed mode:** lie in your bed while your avatar lies on the floor of the game. Turn it on in **Home** and set the height of your bed.
-- **Discord:** a button in the menu takes you to [our server](https://discord.gg/exqpxj7ZhU).
-- **Legs:** moving them with trigger + stick is on again if an old version left it off. If you had turned it off yourself, turn it off once more in **Controllers**.
-- **Space drag:** with toggle, it no longer misses a press right after you lift a leg.
+- **Discord profile:** while SteamVR is open, your Discord profile shows FBT Simulation with your headset, the time and links to the website and our server. It never shows your posture. **It is on by default**: turn it off in **More → Show in Discord**.
 
 ## If your antivirus warns you
 
@@ -35,10 +32,7 @@ If it is different, do not open it.
 
 **Novedades:**
 
-- **Modo cama:** acuéstate en tu cama y tu avatar queda acostado en el suelo del juego. Actívalo en **Inicio** y pon la altura de tu cama.
-- **Discord:** un botón del menú te lleva a [nuestro servidor](https://discord.gg/exqpxj7ZhU).
-- **Piernas:** moverlas con gatillo + stick se vuelve a encender si una versión anterior lo dejó apagado. Si lo habías apagado tú, apágalo otra vez en **Mandos**.
-- **Space drag:** con «Alternar», ya no se pierde una pulsación justo después de levantar una pierna.
+- **Perfil de Discord:** mientras SteamVR está abierto, tu perfil de Discord enseña FBT Simulation con tu visor, el tiempo y enlaces a la web y a nuestro servidor. Nunca enseña tu postura. **Viene encendido**: apágalo en **Más → Mostrar en Discord**.
 
 **Si tu antivirus avisa:** el instalador es nuevo y no está firmado. El `!ml` de `Wacatac.B!ml` significa que lo supone un modelo de aprendizaje automático, no que coincida con un virus conocido. Compara el SHA-256 de tu archivo con el de abajo y, si es distinto, no lo abras.
 

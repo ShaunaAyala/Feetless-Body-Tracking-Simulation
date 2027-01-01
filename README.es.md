@@ -83,6 +83,8 @@ Al abrir la ventana se pregunta a GitHub si hay una versión más nueva, y no se
 
 Para desinstalarlo en Windows, usa la lista de aplicaciones instaladas. Tus ajustes y tus poses se quedan.
 
+**Discord:** mientras SteamVR está abierto, tu perfil de Discord enseña FBT Simulation con tu visor y el tiempo, nunca tu postura. Apágalo en **Más → Mostrar en Discord**.
+
 ## Ajustes
 
 Todo lo del menú, y algo más, está en `settings.json`. Se crea la primera vez, con cada opción explicada dentro.
