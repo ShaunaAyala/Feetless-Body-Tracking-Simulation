@@ -12,6 +12,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -81,6 +82,7 @@ struct chaperone : stand_in::chaperonesetup
 	std::filesystem::path heights;
 	bool said = false;
 	bool dragged = false;
+	int written = 0;
 
 	void write()
 	{
@@ -88,6 +90,8 @@ struct chaperone : stand_in::chaperonesetup
 			return;
 		std::ofstream(heights, std::ios::app | std::ios::binary) << now().position.y - from(live).position.y << "\n";
 		said = not dragged;
+		if (++written == 10)
+			std::this_thread::sleep_for(std::chrono::milliseconds(600));
 	}
 
 	chaperone()

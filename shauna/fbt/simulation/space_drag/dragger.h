@@ -41,7 +41,7 @@ class dragger
 	struct
 	{
 		float from = 0, to = 0, now = 0;
-		int64_t start = 0;
+		float part = 1;
 	} bed;
 	int64_t bed_wait = 0;
 	int64_t bed_moved = -1;

@@ -1125,7 +1125,7 @@ int test_menu()
 
 	const int before = state()["calibrations"];
 	CHECK(ask(port, key, "POST", "/v1/calibrate").status == 200);
-	wait(400ms, [&] { return state()["calibrations"] == before + 1; });
+	wait(3s, [&] { return state()["calibrations"] == before + 1; });
 	CHECK(state()["calibrations"] == before + 1);
 
 	const auto results = directory / "menu-test.txt";

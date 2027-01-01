@@ -81,12 +81,15 @@ void dragger::move_bed(const settings & current, int64_t now)
 			log_info("bed.off");
 		else
 			log_info("bed.on", height * 100);
-		bed = {.from = bed.now, .to = height, .now = bed.now, .start = now};
+		bed = {.from = bed.now, .to = height, .now = bed.now, .part = 0};
+		bed_moved = now;
 	}
 	if (bed.now == bed.to)
 		return;
-	const float part = std::clamp(float(now - bed.start) / (0.5f * second), 0.f, 1.f);
+	constexpr int64_t longest = second / 30;
+	bed.part = std::min(bed.part + float(std::min(now - bed_moved, longest)) / (0.5f * second), 1.f);
 	bed_moved = now;
+	const float part = bed.part;
 	bed.now = part < 1 ? std::lerp(bed.from, bed.to, part * part * (3 - 2 * part)) : bed.to;
 	place_room();
 }
