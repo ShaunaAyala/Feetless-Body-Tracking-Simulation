@@ -80,7 +80,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: shauna_fbt_simulation-linux
-          path: .
+          path: package
       - name: Add it to the release of this version
         env:
           GH_TOKEN: ${{ github.token }}

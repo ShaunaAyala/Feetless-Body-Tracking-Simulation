@@ -8,8 +8,8 @@ assets=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json assets -
 if grep -qx "$file" <<< "$assets"; then
 	exit 0
 fi
-chmod +x shauna_fbt_simulation/bin/linux64/shauna_fbt_simulation_*
-zip -qr "$file" shauna_fbt_simulation
+bash .github/folder.sh package ready
+(cd ready && zip -qr "../$file" shauna_fbt_simulation)
 if ! answer=$(gh release upload "v$version" "$file" --repo "$GITHUB_REPOSITORY" 2>&1); then
 	echo "::error title=gh::$answer"
 	exit 1

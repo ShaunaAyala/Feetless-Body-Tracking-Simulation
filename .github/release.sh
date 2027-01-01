@@ -5,9 +5,9 @@ grep -qx "	VERSION $version" CMakeLists.txt
 
 mkdir files
 cp packages/FBT-Simulation-Setup/FBT-Simulation-Setup.exe files/
-chmod +x packages/shauna_fbt_simulation-linux/shauna_fbt_simulation/bin/linux64/shauna_fbt_simulation_*
 for name in linux windows; do
-	(cd "packages/shauna_fbt_simulation-$name" && zip -qr "../../files/shauna_fbt_simulation-$name.zip" shauna_fbt_simulation)
+	bash .github/folder.sh "packages/shauna_fbt_simulation-$name" "ready/$name"
+	(cd "ready/$name" && zip -qr "../../files/shauna_fbt_simulation-$name.zip" shauna_fbt_simulation)
 done
 (cd files && sha256sum -- * > ../SHA256SUMS.txt)
 mv SHA256SUMS.txt files/
