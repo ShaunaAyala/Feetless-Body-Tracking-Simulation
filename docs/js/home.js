@@ -1,6 +1,7 @@
 import './links.js';
 import './donate.js';
 import './download.js';
+import './scroll.js';
 import { blend, buildScene, createCamera, createPainter, fit, loadEverything, sample, SEAT, still, viewOf, VIEWS } from './doll.js';
 import { fromFile, POSTURES, toCode } from './pose.js';
 import { onLanguage, setUpLanguage, text } from './text.js';

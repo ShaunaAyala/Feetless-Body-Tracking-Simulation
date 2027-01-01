@@ -20,6 +20,13 @@
 .band { padding: clamp(64px, 9vw, 120px) clamp(18px, 6vw, 96px); }
 .inner { max-width: 1180px; margin: auto; display: grid; gap: 28px; }
 .lead { max-width: 62ch; color: var(--soft); font-size: 18px; }
+.trailer { background: var(--ink); color: #fff; padding-block: clamp(40px, 6vw, 80px); }
+.trailer .inner { gap: 20px; }
+.trailer .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px; }
+.trailer .quiet { color: #d6c8f2; margin-right: -14px; }
+.trailer .quiet:hover { background: #ffffff1f; }
+.trailer :focus-visible { outline-color: #d6c8f2; }
+.film { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 16px; background: #000; }
 .share { background: var(--purple); color: #fff; }
 .share .inner { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(32px, 6vw, 88px); align-items: center; }
 .share .text { display: grid; gap: 20px; }
@@ -46,6 +53,22 @@
 .limits .three div { display: grid; gap: 8px; align-content: start; }
 .limits .three p { color: var(--soft); }
 #download { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+#next { position: fixed; z-index: 3; right: clamp(12px, 2vw, 28px); bottom: clamp(12px, 2vw, 28px); width: 52px; height: 52px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #fff; color: var(--purple); box-shadow: 0 0 0 1px #1f16331f, 0 6px 20px #1f163340; }
+#next:hover { background: var(--purple); color: #fff; }
+#next svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: rotate 0.25s; }
+#next.up svg { rotate: 180deg; }
+@media (min-width: 861px) {
+	.trailer .inner { max-width: clamp(520px, calc((100svh - 250px) * 16 / 9), 1180px); }
+}
+@media (min-width: 861px) and (max-width: 1240px) {
+	.demo { padding-right: 92px; }
+}
+@media (min-width: 861px) and (min-height: 560px) and (prefers-reduced-motion: no-preference) {
+	html { scroll-snap-type: y proximity; }
+	.hero, .band { scroll-snap-align: start; }
+	.tall { position: relative; }
+	.tall::after { content: ''; position: absolute; bottom: 0; width: 1px; height: 1px; scroll-snap-align: end; }
+}
 footer { max-width: 1372px; margin: auto; display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 28px clamp(18px, 6vw, 96px); color: var(--soft); font-size: 15px; }
 footer button { min-height: 0; padding: 0; color: #c02f2c; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 footer #credits { flex-basis: 100%; }

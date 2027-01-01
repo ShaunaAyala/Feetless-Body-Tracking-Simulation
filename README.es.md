@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://shaunaayala.github.io/Feetless-Body-Tracking-Simulation/"><b>Página web</b></a> ·
+  <a href="https://shaunaayala.github.io/Feetless-Body-Tracking-Simulation/#trailer"><b>Tráiler</b></a> ·
   <a href="https://shaunaayala.github.io/Feetless-Body-Tracking-Simulation/create.html"><b>Creador de poses</b></a> ·
   <a href="#instalar"><b>Instalar</b></a> ·
   <a href="README.md"><b>English</b></a>

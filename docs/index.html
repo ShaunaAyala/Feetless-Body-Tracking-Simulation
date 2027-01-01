@@ -49,6 +49,15 @@
 	<p class="notice" id="notice" role="status" hidden></p>
 </header>
 <main>
+	<section class="band trailer" id="trailer">
+		<div class="inner">
+			<div class="row">
+				<h2 data-t="trailer.title">Trailer</h2>
+				<a class="quiet" href="https://www.youtube.com/watch?v=VuwE_Rn0Jkk" target="_blank" rel="noopener" data-t="trailer.open">Open on YouTube</a>
+			</div>
+			<video class="film" src="video/trailer.mp4" poster="img/trailer.jpg" width="1280" height="720" controls playsinline preload="none" data-label="trailer.label" aria-label="FBT Simulation trailer"></video>
+		</div>
+	</section>
 	<section class="band">
 		<div class="inner">
 			<h2 data-t="poses.title">Choose how you sit and lie down</h2>
@@ -118,6 +127,7 @@
 	<button data-donate data-t="donate">Donate</button>
 	<p id="credits" hidden></p>
 </footer>
+<button id="next" data-label="scroll.next" aria-label="Next section"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 12.5 12 19l6.5-6.5"/></svg></button>
 <dialog id="donate" aria-labelledby="donate-title">
 	<div class="panel">
 		<button class="close" data-close data-label="donate.close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
