@@ -221,6 +221,42 @@ void draw_pages()
 	inside_steamvr.save("19-donar-en-steamvr");
 }
 
+void draw_help()
+{
+	if (pictures.empty())
+		return;
+	for (const std::string language: {"en", "es"})
+	{
+		screen s(1.5f);
+		s.now.current.language = language;
+		auto save = [&](panel::page page, const std::string & name) {
+			s.menu.show(page);
+			s.frames(20);
+			s.save("help-" + name + "-" + language);
+		};
+		s.now.poses[body_posture::chair] = {{"SP - Classic", "SP - Cute", "SP - Lady", "SP - Relax"}, "SP - Lady"};
+		save(panel::home, "home");
+		s.now.current.enabled = false;
+		save(panel::home, "off");
+		s.now.current.enabled = true;
+		save(panel::poses, "poses");
+		save(panel::body, "body");
+		save(panel::controllers, "legs");
+		s.now.current.legs_by_hand = false;
+		save(panel::controllers, "legs-off");
+		s.click(400 + 200, 64 + 26 + 60);
+		save(panel::controllers, "world");
+		s.now.status.headset = "Meta Quest 3 / 3S";
+		s.now.status.headset_unsure = true;
+		save(panel::more, "more");
+		s.paint.move(900, 400);
+		s.paint.wheel(-20);
+		save(panel::more, "more-end");
+		s.now.vrchat = vrchat_options::state::missing;
+		save(panel::home, "vrchat");
+	}
+}
+
 void press_buttons()
 {
 	for (float scale: {1.f, 1.6f})
@@ -286,13 +322,14 @@ void press_buttons()
 			return good;
 		};
 		s.click(400 + 340, 40);
-		s.click(530, 275);
+		constexpr float less = 53, drawing = 280 - less, top = 243 + less;
+		s.click(410 + .43f * drawing, top + .114f * drawing);
 		CHECK(changed("legs", "trigger"));
-		s.click(462, 371);
+		s.click(410 + .186f * drawing, top + .457f * drawing);
 		CHECK(s.changes.empty());
 		s.click(516, 589);
 		CHECK(changed("legs", "trigger + grip"));
-		s.click(526, 304);
+		s.click(410 + .414f * drawing, top + .218f * drawing);
 		CHECK(changed("legs", "trigger + grip + a"));
 		s.save("13-mandos-tres");
 		s.click(820, 589);
@@ -305,6 +342,11 @@ void press_buttons()
 		CHECK(changed("legs_mode", "toggle"));
 		s.click(904, 204);
 		CHECK((s.changes == std::vector{json{{"legs_by_hand", false}}}));
+		s.changes.clear();
+		s.click(904, 204);
+		s.changes.clear();
+		s.click(904, 204 + less);
+		CHECK((s.changes == std::vector{json{{"hands_with_legs", true}}}) and s.now.current.hands_with_legs);
 		s.changes.clear();
 		s.now.current.space_drag.enabled = true;
 		s.click(594, 152);
@@ -478,6 +520,7 @@ int main(int argc, char ** argv)
 			return 1;
 	}
 	draw_pages();
+	draw_help();
 	press_buttons();
 	check_wallets();
 	close_after_a_change();

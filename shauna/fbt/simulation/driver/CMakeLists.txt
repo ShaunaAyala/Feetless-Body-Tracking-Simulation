@@ -1,7 +1,7 @@
 add_library(shauna_fbt_simulation_devices STATIC devices.cpp)
 target_link_libraries(shauna_fbt_simulation_devices PUBLIC shauna_fbt_simulation_core)
 
-add_library(driver_shauna_fbt_simulation MODULE device_finder.cpp driver.cpp helper.cpp tracker.cpp)
+add_library(driver_shauna_fbt_simulation MODULE device_finder.cpp driver.cpp helper.cpp still_hands.cpp tracker.cpp)
 target_include_directories(driver_shauna_fbt_simulation SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/openvr)
 target_link_libraries(driver_shauna_fbt_simulation PRIVATE shauna_fbt_simulation_devices)
 set_target_properties(driver_shauna_fbt_simulation PROPERTIES

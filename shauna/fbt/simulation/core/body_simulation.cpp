@@ -281,7 +281,7 @@ void body_simulation::watch_tpose(const input & in)
 		calibrate(in.head->position.y(), in.time);
 }
 
-void body_simulation::watch_feet(const input & in)
+void body_simulation::watch_feet(input & in)
 {
 	if (not feet_mask)
 		return;
@@ -302,8 +302,14 @@ void body_simulation::watch_feet(const input & in)
 	add(device_id::HEAD, in.head);
 	add(device_id::LEFT_GRIP, in.hands[0]);
 	add(device_id::RIGHT_GRIP, in.hands[1]);
-	if (feet.process(devices, false))
+	if (feet.process(devices, hands_still))
 		feet_time = in.time;
+	for (const auto & i: devices)
+	{
+		const int side = i.device == device_id::RIGHT_GRIP;
+		if (i.device != device_id::HEAD and hands_still >> side & 1)
+			in.hands[side] = to_eigen(hand_to_foot::transform{hand_to_foot::to_vec(i.pose.position), hand_to_foot::to_quat(i.pose.orientation)});
+	}
 }
 
 void body_simulation::watch_floor(int64_t now)

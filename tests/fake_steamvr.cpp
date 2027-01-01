@@ -49,6 +49,7 @@ struct device
 {
 	std::map<int, property> properties;
 	std::optional<pose> current;
+	std::optional<pose> shown;
 	bool connected = true;
 
 	void set(int id, const std::string & text)
@@ -69,6 +70,38 @@ struct device
 		return it == properties.end() or it->second.tag != vr::k_unStringPropertyTag ? "" : it->second.data.c_str();
 	}
 };
+
+const Eigen::Isometry3d world_from_driver = Eigen::Translation3d(1.5, -0.4, 2) * Eigen::AngleAxisd(1.1, Eigen::Vector3d::UnitY());
+const Eigen::Isometry3d driver_from_head = Eigen::Translation3d(0.02, -0.05, 0.1) * Eigen::AngleAxisd(0.4, Eigen::Vector3d::UnitX());
+
+Eigen::Isometry3d to_isometry(const vr::HmdQuaternion_t & q, const double (&v)[3])
+{
+	return Eigen::Translation3d(v[0], v[1], v[2]) * Eigen::Quaterniond(q.w, q.x, q.y, q.z);
+}
+
+pose world_pose(const vr::DriverPose_t & p)
+{
+	const Eigen::Isometry3d all = to_isometry(p.qWorldFromDriverRotation, p.vecWorldFromDriverTranslation) * to_isometry(p.qRotation, p.vecPosition) * to_isometry(p.qDriverFromHeadRotation, p.vecDriverFromHeadTranslation);
+	return {all.translation().cast<float>(), Eigen::Quaternionf(all.rotation().cast<float>())};
+}
+
+vr::DriverPose_t driver_pose(const pose & p)
+{
+	auto put = [](const Eigen::Isometry3d & from, vr::HmdQuaternion_t & q, double (&v)[3]) {
+		const Eigen::Quaterniond rotation(from.rotation());
+		q = {rotation.w(), rotation.x(), rotation.y(), rotation.z()};
+		for (int i = 0; i < 3; ++i)
+			v[i] = from.translation()[i];
+	};
+	vr::DriverPose_t res{};
+	const Eigen::Isometry3d world = Eigen::Translation3d(p.position.cast<double>()) * p.orientation.cast<double>();
+	put(world_from_driver, res.qWorldFromDriverRotation, res.vecWorldFromDriverTranslation);
+	put(driver_from_head, res.qDriverFromHeadRotation, res.vecDriverFromHeadTranslation);
+	put(world_from_driver.inverse() * world * driver_from_head.inverse(), res.qRotation, res.vecPosition);
+	res.result = vr::TrackingResult_Running_OK;
+	res.poseIsValid = res.deviceIsConnected = true;
+	return res;
+}
 
 class steamvr : public vr::IVRDriverContext,
                 public vr::IVRServerDriverHost,
@@ -97,6 +130,8 @@ public:
 	std::string rejected;
 	int written_settings = 0;
 	float prediction = -1;
+	bool talking = false;
+	int notices = 0;
 
 	void * GetGenericInterface(const char * version, vr::EVRInitError * error) override
 	{
@@ -152,7 +187,9 @@ public:
 			++tracker.updates;
 			return;
 		}
-		CHECK(false);
+		CHECK(talking);
+		devices[index].shown = world_pose(p);
+		++notices;
 	}
 	void VsyncEvent(double) override {}
 	void VendorSpecificEvent(uint32_t, vr::EVREventType, const vr::VREvent_Data_t &, double) override {}
@@ -176,16 +213,17 @@ public:
 			if (it == devices.end())
 				continue;
 			poses[i].bDeviceIsConnected = it->second.connected;
-			poses[i].bPoseIsValid = it->second.current.has_value();
+			const auto & seen = it->second.shown ? it->second.shown : it->second.current;
+			poses[i].bPoseIsValid = seen.has_value();
 			poses[i].eTrackingResult = poses[i].bPoseIsValid ? vr::TrackingResult_Running_OK : vr::TrackingResult_Running_OutOfRange;
-			if (not it->second.current)
+			if (not seen)
 				continue;
-			const auto rotation = it->second.current->orientation.toRotationMatrix().eval();
+			const auto rotation = seen->orientation.toRotationMatrix().eval();
 			for (int row = 0; row < 3; ++row)
 			{
 				for (int column = 0; column < 3; ++column)
 					poses[i].mDeviceToAbsoluteTracking.m[row][column] = rotation(row, column);
-				poses[i].mDeviceToAbsoluteTracking.m[row][3] = it->second.current->position[row];
+				poses[i].mDeviceToAbsoluteTracking.m[row][3] = seen->position[row];
 			}
 		}
 	}
@@ -331,9 +369,21 @@ fs::path directory;
 void wait(std::chrono::milliseconds duration, const std::function<bool()> & until = {})
 {
 	const auto end = std::chrono::steady_clock::now() + duration;
+	vr::IVRServerDriverHost * volatile server = &host;
 	while (std::chrono::steady_clock::now() < end and not(until and until()))
 	{
 		provider->RunFrame();
+		std::vector<std::pair<uint32_t, vr::DriverPose_t>> controllers;
+		if (std::lock_guard lock(host.mutex); host.talking)
+		{
+			for (const auto & [index, i]: host.devices)
+			{
+				if (i.current and i.string(vr::Prop_ControllerType_String).size() and not i.string(vr::Prop_ControllerType_String).starts_with("vive_tracker"))
+					controllers.emplace_back(index, driver_pose(*i.current));
+			}
+		}
+		for (const auto & [index, p]: controllers)
+			server->TrackedDevicePoseUpdated(index, p, sizeof(p));
 		std::this_thread::sleep_for(5ms);
 	}
 }
@@ -365,8 +415,7 @@ bool logged(std::string_view text)
 
 void write_settings(const std::string & more)
 {
-	const char * legs = more.contains("legs_by_hand") ? "" : ", \"legs_by_hand\": true";
-	std::ofstream(directory / "settings.json", std::ios::binary) << "{\"language\": \"es\", \"height_cm\": 170" << legs << more << "}";
+	std::ofstream(directory / "settings.json", std::ios::binary) << "{\"language\": \"es\", \"height_cm\": 170" << more << "}";
 }
 
 pose raw(pose p)
@@ -476,10 +525,20 @@ int test_legs()
 		wait(600ms);
 	};
 	auto height = [](const char * side) { return position(std::string("shauna_fbt_simulation_") + side + "_foot").y(); };
+	auto shown = [](int device) { std::lock_guard lock(host.mutex); return host.devices[device].shown.value_or(pose{{0, 0, 0}, Eigen::Quaternionf::Identity()}); };
+	auto hardware = [](int device) { std::lock_guard lock(host.mutex); return *host.devices[device].current; };
+	auto apart = [&](int device) { return (shown(device).position - hardware(device).position).norm(); };
+	const auto mark = directory / "still-hands.txt";
+	{
+		std::lock_guard lock(host.mutex);
+		host.talking = true;
+	}
 
 	wait(12s, [&] { return read("log-space-drag.txt").find("listos") != std::string::npos and tracked("shauna_fbt_simulation_left_foot"); });
 	wait(2500ms);
 	const float left = height("left"), right = height("right");
+	CHECK(apart(1) < 1e-4f and apart(3) < 1e-4f);
+	CHECK(not logged("Manos quietas") and not fs::exists(mark));
 	press("S");
 	press("");
 	press("T");
@@ -499,7 +558,30 @@ int test_legs()
 	CHECK(state["buttons"]["connected"] == true and state["buttons"]["paused"] == false and state["buttons"]["error"] == "");
 	CHECK(state["buttons"]["left"]["given"] == all and state["buttons"]["right"]["given"] == all);
 	CHECK(state["legs_by_hand"]["left"] == true and state["legs_by_hand"]["right"] == false);
+	CHECK(logged("Manos quietas al mover las piernas: preparado") and fs::exists(mark));
+	const auto before_leg = shown(1);
+	const auto elbow = position("shauna_fbt_simulation_left_elbow");
 	lift(1, 0.3f);
+	std::printf("La mano izquierda del juego se mueve %.1f mm, y la otra %.1f\n", (shown(1).position - before_leg.position).norm() * 1000, apart(3) * 1000);
+	CHECK((shown(1).position - before_leg.position).norm() < 1e-3f and shown(1).orientation.angularDistance(before_leg.orientation) < 1e-3f);
+	CHECK(std::abs(apart(1) - 0.3f) < 1e-3f and apart(3) < 1e-4f);
+	CHECK((position("shauna_fbt_simulation_left_elbow") - elbow).norm() < 0.02f);
+	auto walk = [](float x) {
+		for (int i = 0; i < 20; ++i)
+		{
+			{
+				std::lock_guard lock(host.mutex);
+				for (int device: {0, 1, 3})
+					host.devices[device].current->position.x() += x / 20;
+			}
+			wait(10ms);
+		}
+		wait(50ms);
+	};
+	walk(0.2f);
+	CHECK(std::abs(shown(1).position.x() - before_leg.position.x() - 0.2f) < 1e-3f);
+	walk(-0.2f);
+	wait(600ms);
 	std::printf("El pie izquierdo sube %.0f cm y el derecho %.0f cm\n", (height("left") - left) * 100, (height("right") - right) * 100);
 	CHECK(height("left") - left > 0.1f);
 	CHECK(std::abs(height("right") - right) < 0.02f);
@@ -510,9 +592,13 @@ int test_legs()
 	press("ST");
 	press("");
 	wait(1s);
+	CHECK(apart(1) < 1e-4f);
+	wait(1s);
+	CHECK(not fs::exists(mark));
 	CHECK(std::abs(height("left") - left) < 0.02f);
 	CHECK(logged("Pierna izquierda: la mano se movió hasta 30 cm"));
 	CHECK(logged("Mano izquierda: SteamVR repite la misma posición"));
+	CHECK(not logged("no se puede dejar quieta") and not logged("No se pueden dejar quietas"));
 
 	auto times = [&] {
 		const auto log = read("log-space-drag.txt");
@@ -540,6 +626,17 @@ int test_legs()
 	press("");
 	press("N");
 	CHECK(now()["buttons"]["connected"] == true and now()["buttons"]["left"]["given"] == "");
+	press("");
+
+	write_settings(R"(, "hands_with_legs": true)");
+	wait(2500ms);
+	press("TS");
+	press("");
+	const float foot = height("left");
+	lift(1, 0.1f);
+	CHECK(apart(1) < 1e-4f and height("left") - foot > 0.03f);
+	lift(1, -0.1f);
+	press("TS");
 	press("");
 
 	write_settings(R"(, "buttons": {"legs_mode": "hold"})");
@@ -616,6 +713,11 @@ int test_legs()
 	for (auto & [_, i]: host.trackers)
 		i.driver->Deactivate();
 	provider->Cleanup();
+	vr::IVRServerDriverHost * volatile server = &host;
+	const int heard = host.notices;
+	const pose last{{1, 2, 3}, Eigen::Quaternionf(Eigen::AngleAxisf(0.7, Eigen::Vector3f::UnitZ()))};
+	server->TrackedDevicePoseUpdated(1, driver_pose(last), sizeof(vr::DriverPose_t));
+	CHECK(host.notices == heard + 1 and (shown(1).position - last.position).norm() < 1e-4f);
 	std::error_code ec;
 	fs::remove_all(directory, ec);
 	return finish();
@@ -954,6 +1056,8 @@ int main(int argc, char ** argv)
 	write_settings(only == "space_drag" ? R"(, "legs_by_hand": false)" : "");
 	if (only == "legs")
 		std::ofstream(directory / "press.txt") << "\n\n";
+	if (only.empty())
+		std::ofstream(directory / "still-hands.txt") << SHAUNA_FBT_SIMULATION_VERSION << "\n";
 	CHECK(provider->Init(&host) == vr::VRInitError_None);
 	wait(100ms);
 	CHECK(host.trackers.empty());
@@ -1137,6 +1241,15 @@ int main(int argc, char ** argv)
 	wait(2500ms);
 	compare("con el agarre de los ajustes", standing);
 
+	{
+		char answer[256];
+		auto * driver = tracker("shauna_fbt_simulation_waist").driver;
+		driver->DebugRequest("feet 1", answer, sizeof(answer));
+		wait(200ms);
+		driver->DebugRequest("feet 0", answer, sizeof(answer));
+		wait(100ms);
+	}
+
 	write_settings(R"(, "enabled": false)");
 	wait(2s, [] { return not tracked("shauna_fbt_simulation_waist"); });
 	wait(100ms);
@@ -1164,6 +1277,7 @@ int main(int argc, char ** argv)
 	CHECK(logged("Mano derecha: Mando derecho (knuckles); pose de agarre: la de la tabla de mandos conocidos"));
 	CHECK(logged("Mano derecha: Mando derecho (knuckles); pose de agarre: la de los ajustes"));
 	CHECK(not logged("Otra mano izquierda"));
+	CHECK(logged("Las manos no se dejan quietas") and fs::exists(directory / "still-hands.txt"));
 	std::ifstream file(directory / "log.txt", std::ios::binary);
 	std::stringstream content;
 	content << file.rdbuf();

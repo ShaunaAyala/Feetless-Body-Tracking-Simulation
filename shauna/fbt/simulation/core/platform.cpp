@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <thread>
 
@@ -294,6 +295,32 @@ std::optional<std::string> read_whole(const fs::path & path)
 
 namespace
 {
+bool rename_over(const fs::path & from, const fs::path & to)
+{
+	std::error_code ec;
+#ifdef _WIN32
+	const HANDLE file = CreateFileW(from.c_str(), DELETE | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (file != INVALID_HANDLE_VALUE)
+	{
+		const std::wstring name = fs::absolute(to, ec).wstring();
+		const size_t size = name.size() * sizeof(wchar_t);
+		std::vector<uint64_t> buffer((sizeof(FILE_RENAME_INFO) + size) / sizeof(uint64_t) + 1);
+		auto * const info = reinterpret_cast<FILE_RENAME_INFO *>(buffer.data());
+		const DWORD flags = 1 | 2;
+		std::memcpy(static_cast<void *>(info), &flags, sizeof(flags));
+		info->FileNameLength = DWORD(size);
+		std::memcpy(info->FileName, name.data(), size);
+		constexpr auto rename_info_ex = FILE_INFO_BY_HANDLE_CLASS(22);
+		const bool done = SetFileInformationByHandle(file, rename_info_ex, info, DWORD(buffer.size() * sizeof(uint64_t)));
+		CloseHandle(file);
+		if (done)
+			return true;
+	}
+#endif
+	fs::rename(from, to, ec);
+	return not ec;
+}
+
 bool try_to_replace(const fs::path & path, std::string_view content, bool only_for_this_user)
 {
 	std::error_code ec;
@@ -317,12 +344,8 @@ bool try_to_replace(const fs::path & path, std::string_view content, bool only_f
 	written = written and fsync(fileno(file)) == 0;
 #endif
 	const bool closed = std::fclose(file) == 0;
-	if (written and closed)
-	{
-		fs::rename(temporary, path, ec);
-		if (not ec)
-			return true;
-	}
+	if (written and closed and rename_over(temporary, path))
+		return true;
 	fs::remove(temporary, ec);
 	return false;
 }

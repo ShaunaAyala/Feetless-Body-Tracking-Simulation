@@ -8,6 +8,7 @@
 #include "shauna/fbt/simulation/core/settings.h"
 #include "shauna/fbt/simulation/core/sound.h"
 #include "shauna/fbt/simulation/core/body_simulation.h"
+#include "shauna/fbt/simulation/driver/still_hands.h"
 #include "shauna/fbt/simulation/driver/tracker.h"
 #include "shauna/fbt/simulation/core/vrchat_log.h"
 #include "shauna/fbt/simulation/core/vrchat_options.h"
@@ -399,6 +400,7 @@ void provider::run(std::stop_token stop)
 	std::array<std::optional<controller>, 2> logged_hands;
 	std::array<controller_watch, 2> hand_watch;
 	std::array<leg_watch, 2> leg_moves;
+	still_hands still(platform::data_directory());
 	std::array<uint32_t, 2> used{vr::k_unTrackedDeviceIndexInvalid, vr::k_unTrackedDeviceIndexInvalid};
 	bool logged_head = false;
 	bool logged_floor = false;
@@ -483,16 +485,33 @@ void provider::run(std::stop_token stop)
 				log_info("driver.head_height", in.head->position.y());
 		}
 
+		std::array<uint64_t, 2> to_hold{};
+		for (int side = 0; side < 2; ++side)
+		{
+			if (not(legs >> side & 1) or current.hands_with_legs or not current.enabled)
+				continue;
+			for (const auto & i: known.hands[side])
+				to_hold[side] |= i.index < 64 ? uint64_t(1) << i.index : 0;
+		}
+		still.hold(to_hold, read_pose(poses[vr::k_unTrackedDeviceIndex_Hmd]));
+		body->set_hands_still(still.still());
+		auto read_hand = [&](uint32_t index) {
+			auto res = read_pose(poses[index]);
+			still.correct(index, res, current.prediction / 1000);
+			return res;
+		};
+
 		for (int side = 0; side < 2; ++side)
 		{
 			const controller * chosen = nullptr;
 			for (const auto & i: known.hands[side])
 			{
-				if (read_pose(poses[i.index]) and (not chosen or i.index == used[side]))
+				if (read_hand(i.index) and (not chosen or i.index == used[side]))
 					chosen = &i;
 			}
-			hand_watch[side].look(chosen ? read_pose(poses[chosen->index]) : std::nullopt, side, now);
-			if (not chosen)
+			hand_watch[side].look(chosen ? read_hand(chosen->index) : std::nullopt, side, now);
+			const auto hand = chosen ? read_hand(chosen->index) : std::nullopt;
+			if (not hand)
 				continue;
 			used[side] = chosen->index;
 			const bool by_hand = current.grip[side].has_value();
@@ -505,7 +524,7 @@ void provider::run(std::stop_token stop)
 				if (not chosen->known and not by_hand)
 					log_info("driver.controller_new", chosen->info.model, chosen->info.manufacturer, chosen->info.system, chosen->info.type, chosen->info.render_model);
 			}
-			auto grip = to_grip(*read_pose(poses[chosen->index]), by_hand ? *current.grip[side] : chosen->grip);
+			auto grip = to_grip(*hand, by_hand ? *current.grip[side] : chosen->grip);
 			grip.position.y() += up;
 			in.hands[side] = grip;
 		}

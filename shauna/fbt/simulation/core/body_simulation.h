@@ -46,6 +46,10 @@ public:
 	void load_poses(const std::filesystem::path & directory);
 
 	void set_feet_active(uint8_t active);
+	void set_hands_still(uint8_t still)
+	{
+		hands_still = still;
+	}
 	uint8_t feet_active() const
 	{
 		return feet_mask;
@@ -117,6 +121,7 @@ private:
 	bool applied = false;
 	float floor_ = 0;
 	uint8_t feet_mask = 0;
+	uint8_t hands_still = 0;
 	int64_t feet_time = 0;
 	bool calibration_pose = false;
 	std::atomic<bool> application_calibrating = false;
@@ -141,7 +146,7 @@ private:
 	void set_floor(float);
 	void calibrate(float eyes, int64_t now);
 	void watch_tpose(const input &);
-	void watch_feet(const input &);
+	void watch_feet(input &);
 	void watch_floor(int64_t now);
 	void record(bool);
 	void choose_poses(bool warn);

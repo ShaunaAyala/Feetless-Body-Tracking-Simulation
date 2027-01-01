@@ -196,6 +196,8 @@ std::string settings::to_text() const
 	line("\"leg_stretch\": " + decimal(leg_stretch * 100) + ",");
 	comment(text("help.legs_by_hand"));
 	line("\"legs_by_hand\": " + yes(legs_by_hand) + ",");
+	comment(text("help.hands_with_legs"));
+	line("\"hands_with_legs\": " + yes(hands_with_legs) + ",");
 	comment(text("help.hand_moves"));
 	line("\"hand_moves\": " + in_quotes(magic_enum::enum_name(legs)) + ",");
 	comment(text("help.leg_smoothing"));
@@ -288,6 +290,7 @@ settings settings::parse(std::string_view text)
 	read(file, "twerk", res.twerk);
 	read(file, "leg_stretch", res.leg_stretch, 100, 0, 100);
 	read(file, "legs_by_hand", res.legs_by_hand);
+	read(file, "hands_with_legs", res.hands_with_legs);
 	std::string hand = "mixed";
 	read(file, "hand_moves", hand);
 	if (const auto found = magic_enum::enum_cast<leg_control>(hand))

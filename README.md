@@ -101,7 +101,8 @@ The ones you are most likely to change:
 | `leg_smoothing` | Smoothing of the legs when your hands move them |
 | `vrchat_calibration` | Pulling the triggers for you when VRChat calibrates |
 | `calibration_sound` | Two clicks when a calibration is done |
-| `legs_by_hand` | Moving the legs with your hands. Off by default |
+| `legs_by_hand` | Moving the legs with your hands. On by default |
+| `hands_with_legs` | Your avatar's hands also move meanwhile. Off by default: they stay still |
 | `space_drag` | Moving the world with your hand. Off by default |
 | `buttons` | The controller buttons for both |
 | `prediction_ms` | How far ahead of you the body goes, so that it is not late |
@@ -139,7 +140,7 @@ On all fours the knees stay on the floor, so only the hips and the feet follow a
   <img src="media/controllers.png" alt="The page of the controllers: a Quest 3 controller with the trigger and the stick marked, and the combination written next to it" width="720">
 </p>
 
-Moving the legs with your hands is off until you turn it on in the menu, in **Controllers → Move the leg**. Then, to move a leg, **pull the trigger and push the stick in** on that side: the controller vibrates and the leg follows your hand. Do the same again to let it go.
+To move a leg, **pull the trigger and push the stick in** on that side: the controller vibrates and the leg follows your hand. Do the same again to let it go. Meanwhile, your avatar's hand stays still; if you want it to move too, turn on **Move your hands too** in **Controllers**.
 
 **Controllers** is where you choose other buttons, by pressing them on the drawing or below it. Several can be combined, and you decide whether they **toggle** (once to start and once more to let go) or are **held**: the leg lets go when you release the buttons, and one of them is enough to go on. With SteamVR open, the button that you press lights up in the drawing, and if something fails it says what. It works with the controllers of Quest, Index, HP Reverb and Windows Mixed Reality; with others, assign them first in SteamVR, in **Settings → Controllers → Manage Controller Bindings → FBT Simulation**.
 
@@ -196,6 +197,7 @@ The website is in `docs` and has nothing to build. To see it, run `python3 -m ht
 ## Good to know
 
 - A separate program reads the buttons and makes the controllers vibrate. If you turn off moving the legs with your hands and space drag, it is not even open.
+- To keep a hand still, the driver changes inside SteamVR the position that the program of your controllers gives. If it cannot, the leg moves anyway and `log.txt` says so.
 - It works with any headset and controllers that use SteamVR, and adapts when you change them. If yours are not known, the hands may be a couple of centimeters off, and `log.txt` has a line with what is needed to add them.
 - If the hands do not match yours, there is a setting for the grip, `advanced.grip`.
 - It does not work with WiVRn, which does not use SteamVR.

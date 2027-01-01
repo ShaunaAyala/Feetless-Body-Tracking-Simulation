@@ -38,8 +38,9 @@ Poses y animaciones
  2. Copia el código, o el mensaje entero, y pulsa «Pegar una pose» en «Poses», en la ventana del menú.
 
 Mover las piernas con las manos
- 1. Está apagado: actívalo en el menú, en «Mandos», con «Mover las piernas con las manos».
- 2. Aprieta el gatillo y, sin soltarlo, hunde el stick del mismo mando. El mando vibra y esa pierna sigue tu mano.
+ 1. Aprieta el gatillo y, sin soltarlo, hunde el stick del mismo mando. El mando vibra y esa pierna sigue tu mano.
+ 2. Mientras tanto, la mano de tu avatar se queda quieta. Si quieres que se mueva también, activa «Mover también las manos» en
+    «Mandos».
  3. Haz lo mismo otra vez para soltarla. Con «Mantener (hold)», en «Mandos», se suelta al dejar los botones: basta con
     seguir apretando uno de los dos.
  4. Los botones se cambian en esa misma página: tócalos en el dibujo del mando. El juego también los recibe. Si el gesto de una mano
@@ -60,6 +61,7 @@ Qué mirar en la prueba
  - ¿Va suave, o tiembla o llega tarde? En «Cuerpo» hay dos barras de suavizado: una para el cuerpo y otra para las piernas.
  - En «Mandos», con SteamVR abierto: ¿dice que los botones llegan, y se marca en el dibujo el que aprietas?
  - Gatillo y stick: ¿vibra el mando, y la pierna de ese lado sigue tu mano? ¿Se suelta al repetirlo?
+ - Mientras mueves la pierna: ¿la mano de tu avatar se queda quieta, y vuelve a su sitio al soltar?
  - Con el space drag activado: ¿el mundo sigue a la mano, el cuerpo se mueve contigo y el stick izquierdo lo deja como estaba?
  - El menú dentro de SteamVR: ¿se ve bien, no parpadea y los botones responden?
 
@@ -110,8 +112,8 @@ Poses and animations
  2. Copy the code, or the whole message, and press "Paste a pose" in "Poses", in the window of the menu.
 
 Moving the legs with your hands
- 1. It is off: turn it on in the menu, in "Controllers", with "Move your legs with your hands".
- 2. Pull the trigger and, without releasing it, push in the stick of the same controller. It vibrates, and that leg follows your hand.
+ 1. Pull the trigger and, without releasing it, push in the stick of the same controller. It vibrates, and that leg follows your hand.
+ 2. Meanwhile, your avatar's hand stays still. If you want it to move too, turn on "Move your hands too" in "Controllers".
  3. Do the same again to let it go. With "Hold", in "Controllers", it lets go when you release the buttons:
     keeping one of them pressed is enough.
  4. The buttons are changed in that same page: press them on the drawing of the controller. The game gets them too. If the
@@ -132,6 +134,7 @@ What to look at
  - Is it smooth, or does it shake or arrive late? "Body" has two smoothing bars: one for the body and one for the legs.
  - In "Controllers", with SteamVR open: does it say that the buttons arrive, and does the one that you press light up?
  - Trigger and stick: does the controller vibrate, and does the leg of that side follow your hand? Does it let go the second time?
+ - While you move the leg: does your avatar's hand stay still, and does it go back to its place when you let go?
  - With space drag on: does the world follow your hand, does the body move with you, and does the left stick put it back?
  - The menu inside SteamVR: does it look right, without flickering, and do the buttons answer?
 

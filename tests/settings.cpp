@@ -171,7 +171,7 @@ void test_buttons()
 	CHECK(s.buttons.legs.held == (grip | button_b) and s.buttons.drag.hand == 0 and s.buttons.drag_back == settings{}.buttons.drag_back);
 	CHECK(error(R"({"buttons": {"legs": "right: grip"}})").find("legs") != std::string::npos);
 	CHECK(error(R"({"buttons": {"drag": "grip"}})").find("drag") != std::string::npos);
-	CHECK(not settings{}.wants_buttons() and settings::parse(R"({"legs_by_hand": true})").wants_buttons() and not settings::parse(R"({"legs_by_hand": true, "enabled": false})").wants_buttons());
+	CHECK(settings{}.legs_by_hand and not settings{}.hands_with_legs and settings{}.wants_buttons() and not settings::parse(R"({"legs_by_hand": false})").wants_buttons() and not settings::parse(R"({"legs_by_hand": true, "enabled": false})").wants_buttons());
 
 	leg_buttons legs;
 	const std::array none{false, false}, both{true, true}, left{true, false};

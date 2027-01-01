@@ -101,7 +101,8 @@ Los que es más probable que cambies:
 | `leg_smoothing` | Suavizado de las piernas al moverlas con las manos |
 | `vrchat_calibration` | Apretar los gatillos por ti al calibrar VRChat |
 | `calibration_sound` | Dos clics al terminar de calibrar |
-| `legs_by_hand` | Mover las piernas con las manos. Apagado por defecto |
+| `legs_by_hand` | Mover las piernas con las manos. Encendido por defecto |
+| `hands_with_legs` | Las manos de tu avatar también se mueven mientras tanto. Apagado por defecto: se quedan quietas |
 | `space_drag` | Mover el mundo con la mano. Apagado por defecto |
 | `buttons` | Los botones de los mandos para las dos cosas |
 | `prediction_ms` | Cuánto se adelanta el cuerpo, para no llegar tarde |
@@ -139,7 +140,7 @@ A cuatro patas las rodillas se quedan en el suelo, así que solo la cadera y los
   <img src="media/controllers-es.png" alt="La página de los mandos: un mando de Quest 3 con el gatillo y el stick marcados, y al lado la combinación escrita" width="720">
 </p>
 
-Mover las piernas con las manos está apagado hasta que lo actives en el menú, en **Mandos → Mover la pierna**. Entonces, para mover una pierna, **aprieta el gatillo y hunde el stick** de ese lado: el mando vibra y la pierna sigue tu mano. Haz lo mismo otra vez para soltarla.
+Para mover una pierna, **aprieta el gatillo y hunde el stick** de ese lado: el mando vibra y la pierna sigue tu mano. Haz lo mismo otra vez para soltarla. Mientras tanto, la mano de tu avatar se queda quieta; si quieres que se mueva también, activa **Mover también las manos** en **Mandos**.
 
 En **Mandos** se eligen otros botones, tocándolos en el dibujo o debajo. Se pueden combinar varios, y decidir si se **alternan** (una vez para empezar y otra para soltar) o se **mantienen**: la pierna se suelta al dejar los botones, y para seguir basta con uno. Con SteamVR abierto, el botón que aprietas se marca en el dibujo, y si algo falla dice qué. Funciona con los mandos de Quest, Index, HP Reverb y Windows Mixed Reality; con otros, asígnalos antes en SteamVR, en **Ajustes → Mandos → Administrar asignaciones de mandos → FBT Simulation**.
 
@@ -196,6 +197,7 @@ La web está en `docs` y no hay que compilarla. Para verla, usa `python3 -m http
 ## Conviene saber
 
 - Un programa aparte lee los botones y hace vibrar los mandos. Si apagas las piernas con las manos y el space drag, ni siquiera se abre.
+- Para dejar quieta una mano, el driver cambia dentro de SteamVR la posición que da el programa de tus mandos. Si no puede, la pierna se mueve igual y `log.txt` lo dice.
 - Funciona con cualquier visor y mandos que usen SteamVR, y se adapta al cambiarlos. Si los tuyos no se conocen, las manos pueden quedar a un par de centímetros, y `log.txt` lleva una línea con lo que hace falta para añadirlos.
 - Si las manos no coinciden con las tuyas, hay un ajuste para el agarre, `advanced.grip`.
 - Con WiVRn no funciona, porque no usa SteamVR.

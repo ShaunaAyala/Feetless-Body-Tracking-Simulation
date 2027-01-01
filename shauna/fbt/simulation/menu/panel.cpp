@@ -401,6 +401,10 @@ float panel::controllers_page(widgets & w, const snapshot & now)
 		turn("menu.legs_by_hand", "menu.legs_by_hand.about", c.legs_by_hand, [](bool v) { return json{{"legs_by_hand", v}}; });
 	else
 		turn("menu.drag.on", "menu.drag.about", c.space_drag.enabled, [](bool v) { return json{{"space_drag", {{"enabled", v}}}}; });
+	const float before = y;
+	if (chosen_action == 0 and c.legs_by_hand)
+		turn("menu.hands_with_legs", "menu.hands_with_legs.about", c.hands_with_legs, [](bool v) { return json{{"hands_with_legs", v}}; });
+	const float less = y - before;
 	y += 4;
 	auto next = chosen.now;
 	const bool right = next.hand.value_or(1);
@@ -415,7 +419,7 @@ float panel::controllers_page(widgets & w, const snapshot & now)
 			act.change(json{{"buttons", changes}}.dump());
 	};
 
-	constexpr float tall = 292, picture = 280;
+	const float tall = 292 - less, picture = 280 - less;
 	w.box(margin, y, inside, tall, colors::ground, 18);
 	const float px = margin + 10, py = y + (tall - picture) / 2;
 	const std::string file = std::string("controllers/") + (right ? "right" : "left");
@@ -469,7 +473,8 @@ float panel::controllers_page(widgets & w, const snapshot & now)
 		line += 36 + 4;
 	}
 	line += 8;
-	w.write(side, line, room, text(std::string("menu.buttons.") + chosen.key + (not chosen.mode ? ".about" : hold ? ".hold" : ".toggle")), 14, colors::ink);
+	if (line + 38 < y + tall)
+		w.write(side, line, room, text(std::string("menu.buttons.") + chosen.key + (not chosen.mode ? ".about" : hold ? ".hold" : ".toggle")), 14, colors::ink);
 	y += tall + 12;
 	if (now.connected and c.enabled and chosen.on)
 	{
