@@ -29,6 +29,31 @@ struct window::data
 	int width = 0, height = 0;
 	grip holds;
 	float scale = 1;
+	std::string given;
+
+	void give(const XSelectionRequestEvent & ask)
+	{
+		const Atom text = XInternAtom(display, "UTF8_STRING", False), targets = XInternAtom(display, "TARGETS", False);
+		const Atom place = ask.property == None ? ask.target : ask.property;
+		XEvent answer{};
+		answer.xselection.type = SelectionNotify;
+		answer.xselection.requestor = ask.requestor;
+		answer.xselection.selection = ask.selection;
+		answer.xselection.target = ask.target;
+		answer.xselection.time = ask.time;
+		answer.xselection.property = place;
+		if (ask.target == targets)
+		{
+			const Atom list[]{targets, text, XA_STRING};
+			XChangeProperty(display, ask.requestor, place, XA_ATOM, 32, PropModeReplace, reinterpret_cast<const unsigned char *>(list), 3);
+		}
+		else if (ask.target == text or ask.target == XA_STRING)
+			XChangeProperty(display, ask.requestor, place, ask.target, 8, PropModeReplace, reinterpret_cast<const unsigned char *>(given.data()), int(given.size()));
+		else
+			answer.xselection.property = None;
+		XSendEvent(display, ask.requestor, False, 0, &answer);
+		XFlush(display);
+	}
 
 	void move(const XButtonEvent & press)
 	{
@@ -155,6 +180,12 @@ bool window::wait(painter & paint, int milliseconds)
 				if (Atom(event.xclient.data.l[0]) == own->close_message)
 					open = false;
 				break;
+			case SelectionRequest:
+				own->give(event.xselectionrequest);
+				break;
+			case SelectionClear:
+				own->given.clear();
+				break;
 			case Expose:
 				if (event.xexpose.count == 0)
 					own->put();
@@ -193,6 +224,8 @@ std::string window::copied()
 {
 	auto * d = own->display;
 	const Atom clipboard = XInternAtom(d, "CLIPBOARD", False), text = XInternAtom(d, "UTF8_STRING", False), place = XInternAtom(d, "SHAUNA_FBT_SIMULATION", False);
+	if (XGetSelectionOwner(d, clipboard) == own->handle)
+		return own->given;
 	XConvertSelection(d, clipboard, text, place, own->handle, CurrentTime);
 	XFlush(d);
 	const auto limit = std::chrono::steady_clock::now() + 1s;
@@ -217,6 +250,13 @@ std::string window::copied()
 		XFree(content);
 	}
 	return res;
+}
+
+void window::copy(const std::string & text)
+{
+	own->given = text;
+	XSetSelectionOwner(own->display, XInternAtom(own->display, "CLIPBOARD", False), own->handle, CurrentTime);
+	XFlush(own->display);
 }
 
 bool window::find(const std::string &)

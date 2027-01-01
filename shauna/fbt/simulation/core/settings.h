@@ -43,7 +43,7 @@ struct settings
 	float leg_smoothing = 0.5;
 	float leg_stretch = 0.5;
 	float feet_reach = 1.5;
-	bool legs_by_hand = true;
+	bool legs_by_hand = false;
 	leg_control legs = leg_control::mixed;
 	bool push_body = true;
 	bool twerk = false;

@@ -48,6 +48,8 @@ int run_dashboard(vr_client & client, link & driver, const parent & steamvr, con
 		                             .prepare_vrchat = [&](bool wanted) { driver.prepare_vrchat(wanted); },
 		                             .save_report = [&] { driver.save_report(); },
 		                             .paste_pose = {},
+		                             .copy = {},
+		                             .open_page = {},
 		                             .update = {},
 		                             .minimize = {},
 		                             .close = {},

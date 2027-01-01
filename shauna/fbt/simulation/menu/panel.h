@@ -44,6 +44,8 @@ public:
 		std::function<void(bool wanted)> prepare_vrchat;
 		std::function<void()> save_report;
 		std::function<void()> paste_pose;
+		std::function<void(const std::string & text)> copy;
+		std::function<void(const std::string & url)> open_page;
 		std::function<void()> update;
 		std::function<void()> minimize;
 		std::function<void()> close;
@@ -57,6 +59,7 @@ public:
 	void show(page next)
 	{
 		current = next;
+		donating = false;
 	}
 
 private:
@@ -71,6 +74,10 @@ private:
 	int messages = 0;
 	bool update_hidden = false;
 	int chosen_action = 0;
+	bool donating = false;
+	std::string copied;
+	double copied_until = 0;
+	float donations_height = 560;
 
 	void left(const snapshot &, double time);
 	void device(widgets &, const snapshot &);
@@ -79,5 +86,7 @@ private:
 	float body_page(widgets &, const snapshot &);
 	float controllers_page(widgets &, const snapshot &);
 	float more_page(widgets &, const snapshot &);
+	void donate(double time);
+	float donations_list(widgets &, double time);
 };
 }

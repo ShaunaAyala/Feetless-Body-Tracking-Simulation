@@ -96,6 +96,10 @@ bool widgets::button(const std::string & id, float x, float y, float width, floa
 		case look::quiet:
 			back = mix(colors::lilac & 0xffffff, colors::lilac, over);
 			break;
+		case look::warm:
+			back = mix(colors::coral, colors::coral_over, over);
+			front = colors::paper;
+			break;
 		case look::chosen:
 			back = colors::ink;
 			front = colors::paper;
@@ -142,6 +146,35 @@ bool widgets::button(const std::string & id, float x, float y, float size, sign 
 	return pressed;
 }
 
+bool widgets::heart(const std::string & id, float x, float y, float width, float height, std::string_view label)
+{
+	ImGui::SetCursorScreenPos(at(x, y));
+	const bool pressed = ImGui::InvisibleButton(id.c_str(), {width * s, height * s});
+	const float over = soften(ImGui::GetItemID(), ImGui::IsItemHovered());
+	box(x, y, width, height, mix(colors::coral, colors::coral_over, over), height / 2);
+	const ImU32 color = colors::paper;
+	const float half = 8, middle_x = x + height / 2 + 3, top = y + height / 2 - 2;
+	const ImVec2 bottom = at(middle_x, top + 10), dip = at(middle_x, top - 2);
+	list->PathLineTo(bottom);
+	list->PathBezierCubicCurveTo(at(middle_x - half * 1.9f, top + 1), at(middle_x - half * .9f, top - 9), dip, 16);
+	list->PathFillConvex(color);
+	list->PathLineTo(dip);
+	list->PathBezierCubicCurveTo(at(middle_x + half * .9f, top - 9), at(middle_x + half * 1.9f, top + 1), bottom, 16);
+	list->PathFillConvex(color);
+	write(middle_x + half + 7, y + (height - text_height(label, 17, true, 0)) / 2, width, label, 17, color, true);
+	return pressed;
+}
+
+float widgets::tag(float x, float y, std::string_view text, const std::string & icon)
+{
+	const float left = icon.empty() ? 9 : 24, width = left + std::ceil(measure(text, 13, true)) + 9;
+	box(x, y, width, 22, colors::paper, 11);
+	if (not icon.empty())
+		picture(icon, x + 3, y + 3, 16, 16);
+	write(x + left, y + (22 - text_height(text, 13, true, 0)) / 2, width, text, 13, colors::ink, true);
+	return width;
+}
+
 bool widgets::zone(const std::string & id, float x, float y, float width, float height)
 {
 	ImGui::SetCursorScreenPos(at(x, y));
@@ -181,7 +214,7 @@ float widgets::toggle(const std::string & id, float x, float y, float width, std
 	return height;
 }
 
-float widgets::slider(const std::string & id, float x, float y, float width, std::string_view title, std::string_view about, std::string_view shown, float & value, float from, float to, float step, bool & changed)
+float widgets::slider(const std::string & id, float x, float y, float width, std::string_view title, std::string_view about, std::string_view shown, float & value, float from, float to, float step, bool & changed, bool set)
 {
 	const float value_width = measure(shown, 16, true);
 	const float title_height = write(x, y, width - value_width - 12, title, 16, colors::ink, true);
@@ -197,7 +230,7 @@ float widgets::slider(const std::string & id, float x, float y, float width, std
 	{
 		const float part = std::clamp((ImGui::GetIO().MousePos.x - at(x + 14, 0).x) / ((width - 28) * s), 0.f, 1.f);
 		const float next = std::clamp(from + std::round(part * (to - from) / step) * step, from, to);
-		if (next != value)
+		if (next != value or (not set and ImGui::IsItemActivated()))
 		{
 			value = next;
 			changed = true;

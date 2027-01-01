@@ -1,8 +1,12 @@
 #include "check.h"
+#include "shauna/fbt/simulation/core/platform.h"
 #include "shauna/fbt/simulation/core/text.h"
+#include "shauna/fbt/simulation/menu/donations.h"
 #include "shauna/fbt/simulation/menu/panel.h"
+#include "shauna/fbt/simulation/menu/update.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -30,6 +34,7 @@ struct screen
 {
 	painter paint;
 	std::vector<json> changes;
+	std::vector<std::string> copied, opened;
 	int calibrations = 0, pastes = 0, updates = 0, minimized = 0, closed = 0, reports = 0;
 	panel menu;
 	snapshot now;
@@ -49,6 +54,8 @@ struct screen
 	                            .prepare_vrchat = [this](bool wanted) { now.vrchat_waiting = wanted; },
 	                            .save_report = [this] { ++reports; },
 	                            .paste_pose = [this] { ++pastes; },
+	                            .copy = own_window ? std::function<void(const std::string &)>([this](const std::string & i) { copied.push_back(i); }) : nullptr,
+	                            .open_page = own_window ? std::function<void(const std::string &)>([this](const std::string & i) { opened.push_back(i); }) : nullptr,
 	                            .update = [this] { ++updates; },
 	                            .minimize = own_window ? std::function<void()>([this] { ++minimized; }) : nullptr,
 	                            .close = own_window ? std::function<void()>([this] { ++closed; }) : nullptr,
@@ -62,6 +69,7 @@ struct screen
 		now.status.controllers = {"Touch", "Touch"};
 		now.status.buttons = {.connected = true, .paused = false, .error = {}, .legs = 0, .given = {31, 31}, .pressed = {}};
 		now.current.user_height = 1.65;
+		now.current.legs_by_hand = true;
 		now.current.language = "es";
 		using enum body_posture;
 		for (auto posture: {chair, floor, lying_back, lying_front, lying_side, all_fours})
@@ -190,6 +198,15 @@ void draw_pages()
 	s.menu.show(panel::controllers);
 	s.click(400 + 60, 64 + 26 + 60);
 	s.save("11-controllers");
+	s.menu.show(panel::home);
+	s.frames(5);
+	s.click(70, 100);
+	s.save("18-donate");
+	s.now.current.language = "es";
+	s.click(681, 428);
+	s.save("18-donar");
+	s.menu.show(panel::home);
+	s.frames(200);
 	s.now = {};
 	s.now.current.language = "en";
 	s.menu.show(panel::home);
@@ -200,6 +217,8 @@ void draw_pages()
 	inside_steamvr.now.current.enabled = false;
 	inside_steamvr.frames(20);
 	inside_steamvr.save("10-apagado-en-steamvr");
+	inside_steamvr.click(70, 100);
+	inside_steamvr.save("19-donar-en-steamvr");
 }
 
 void press_buttons()
@@ -267,35 +286,70 @@ void press_buttons()
 			return good;
 		};
 		s.click(400 + 340, 40);
-		s.click(530, 224);
+		s.click(530, 275);
 		CHECK(changed("legs", "trigger"));
-		s.click(462, 320);
+		s.click(462, 371);
 		CHECK(s.changes.empty());
-		s.click(516, 538);
+		s.click(516, 589);
 		CHECK(changed("legs", "trigger + grip"));
-		s.click(526, 253);
+		s.click(526, 304);
 		CHECK(changed("legs", "trigger + grip + a"));
 		s.save("13-mandos-tres");
-		s.click(820, 538);
+		s.click(820, 589);
 		CHECK(changed("legs", "trigger + stick"));
-		s.click(600, 589);
+		s.click(600, 640);
 		CHECK(changed("legs_mode", "hold") and s.now.current.buttons.legs_mode == press_mode::hold);
-		s.click(600, 589);
+		s.click(600, 640);
 		CHECK(s.changes.empty());
-		s.click(820, 538);
+		s.click(820, 589);
 		CHECK(changed("legs_mode", "toggle"));
-		s.click(904, 644);
+		s.click(904, 204);
 		CHECK((s.changes == std::vector{json{{"legs_by_hand", false}}}));
 		s.changes.clear();
 		s.now.current.space_drag.enabled = true;
 		s.click(594, 152);
-		s.click(465, 538);
+		s.click(465, 589);
 		CHECK(changed("drag", "left: stick"));
 		s.save("14-mandos-repetido");
-		s.click(410 + 280 - 77, 192 + 57);
+		s.click(410 + 280 - 77, 192 + 51 + 57);
 		CHECK(changed("drag", "left: stick + b"));
-		s.click(465, 639);
+		s.now.connected = false;
+		s.frames(5);
+		s.click(465, 660);
 		CHECK(changed("drag_mode", "toggle"));
+		s.now.connected = true;
+
+		s.now.current.user_height = 0;
+		s.menu.show(panel::body);
+		s.frames(5);
+		s.click(400 + 14 + 502 * .45f, 192);
+		CHECK((s.changes == std::vector{json{{"height_cm", 165}}}) and std::lround(s.now.current.user_height * 100) == 165);
+		s.changes.clear();
+
+		for (auto page: {panel::home, panel::controllers})
+		{
+			s.menu.show(page);
+			s.frames(5);
+			s.click(70, 100);
+			s.copied.clear();
+			s.opened.clear();
+			for (float y: {249.f, 339.f, 428.f, 518.f})
+				s.click(681, y);
+			if (scale == 1)
+			{
+				CHECK((s.opened == std::vector<std::string>{"https://ko-fi.com/shaunaayala"}));
+				CHECK((s.copied == std::vector<std::string>{"Shauna.Lemon", "TXDyZBUVs1srqahoh8EWkYc7v99ShuG1ka", "ltc1q8czhy8k9k6a2l4jptt9c7exu39fnvsxn3lz86x"}));
+			}
+			else
+				CHECK(s.opened.empty() and s.copied.empty());
+			CHECK(s.changes.empty());
+			s.click(326, 42);
+			CHECK(s.changes.empty());
+			s.click(326, 42);
+			s.click(326, 42);
+			CHECK(s.changes.size() == 2);
+			s.changes.clear();
+		}
 
 		s.menu.show(panel::more);
 		s.frames(5);
@@ -329,6 +383,86 @@ void press_buttons()
 		CHECK(s.updates == 1);
 	}
 }
+void check_wallets()
+{
+	constexpr std::string_view base58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+	auto is_tron = [&](std::string_view address) {
+		std::string bytes(25, '\0');
+		for (char c: address)
+		{
+			size_t carry = base58.find(c);
+			if (carry == std::string_view::npos)
+				return false;
+			for (size_t i = bytes.size(); i-- > 0;)
+			{
+				carry += size_t(uint8_t(bytes[i])) * 58;
+				bytes[i] = char(carry & 255);
+				carry >>= 8;
+			}
+			if (carry)
+				return false;
+		}
+		auto raw = [](const std::string & hexadecimal) {
+			std::string res;
+			for (size_t i = 0; i + 1 < hexadecimal.size(); i += 2)
+				res += char(std::stoi(hexadecimal.substr(i, 2), nullptr, 16));
+			return res;
+		};
+		return bytes[0] == 0x41 and raw(sha256(raw(sha256(bytes.substr(0, 21))))).substr(0, 4) == bytes.substr(21);
+	};
+	constexpr std::string_view base32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+	auto is_litecoin = [&](std::string_view address) {
+		if (not address.starts_with("ltc1q") or address.size() != 43)
+			return false;
+		std::vector<uint32_t> values;
+		for (char c: std::string_view("ltc"))
+			values.push_back(uint32_t(c) >> 5);
+		values.push_back(0);
+		for (char c: std::string_view("ltc"))
+			values.push_back(uint32_t(c) & 31);
+		for (char c: address.substr(4))
+			values.push_back(uint32_t(base32.find(c)));
+		uint32_t check = 1;
+		for (uint32_t v: values)
+		{
+			const uint32_t top = check >> 25;
+			check = (check & 0x1ffffff) << 5 ^ v;
+			constexpr uint32_t parts[]{0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3};
+			for (int i = 0; i < 5; ++i)
+				check ^= top >> i & 1 ? parts[i] : 0;
+		}
+		return check == 1;
+	};
+	CHECK(is_tron(donations::usdt) and is_litecoin(donations::ltc));
+	auto wrong = [](std::string_view address) {
+		std::string res(address);
+		std::swap(res[10], res[11]);
+		return res;
+	};
+	CHECK(not is_tron(wrong(donations::usdt)) and not is_litecoin(wrong(donations::ltc)));
+	CHECK(donations::alias == "Shauna.Lemon" and donations::page == "https://ko-fi.com/shaunaayala");
+}
+
+void close_after_a_change()
+{
+	const auto folder = fs::temp_directory_path() / "shauna-fbt-simulation-menu";
+	fs::remove_all(folder);
+	for (int height: {171, 183, 165})
+	{
+		{
+			menu::link one(folder / "config", folder / "data");
+			for (int i = 120; i < height; ++i)
+				one.change(json{{"height_cm", i}}.dump());
+			one.change(json{{"height_cm", height}}.dump());
+			CHECK(std::lround(one.get().current.user_height * 100) == height);
+		}
+		const auto written = settings::parse(platform::read_whole(folder / "config" / "settings.json").value_or("{}"));
+		CHECK(std::lround(written.user_height * 100) == height);
+		menu::link again(folder / "config", folder / "data");
+		CHECK(std::lround(again.get().current.user_height * 100) == height);
+	}
+	fs::remove_all(folder);
+}
 }
 
 int main(int argc, char ** argv)
@@ -345,5 +479,7 @@ int main(int argc, char ** argv)
 	}
 	draw_pages();
 	press_buttons();
+	check_wallets();
+	close_after_a_change();
 	return finish();
 }

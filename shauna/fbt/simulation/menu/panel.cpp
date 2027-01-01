@@ -1,5 +1,7 @@
 #include "shauna/fbt/simulation/menu/panel.h"
 
+#include "shauna/fbt/simulation/menu/donations.h"
+
 #include "shauna/fbt/simulation/core/names.h"
 #include "shauna/fbt/simulation/core/text.h"
 
@@ -91,6 +93,9 @@ void panel::left(const snapshot & now, double time)
 	if (const auto it = now.poses.find(posture); it != now.poses.end())
 		title = it->second.chosen;
 	w.picture(picture_of(paint, posture, title), 0, 74, left_width, 300, on ? 1.f : .4f);
+
+	if (w.heart("donate", 24, 80, std::ceil(w.measure(text("menu.donate"), 17, true)) + 56, 42, text("menu.donate")))
+		donating = true;
 
 	std::string big, small;
 	if (current == poses)
@@ -274,10 +279,10 @@ float panel::body_page(widgets & w, const snapshot & now)
 	float y = 26;
 	y += w.write(margin, y, inside, text("menu.body"), 28, colors::ink, true) + 14;
 
-	auto slide = [&](const char * id, std::string shown, float value, float from, float to, float step) -> std::optional<float> {
+	auto slide = [&](const char * id, std::string shown, float value, float from, float to, float step, bool set = true) -> std::optional<float> {
 		bool changed = false;
 		const auto key = std::string("menu.") + id;
-		y += w.slider(id, margin, y, inside, text(key), text(key + ".about"), shown, value, from, to, step, changed) + 12;
+		y += w.slider(id, margin, y, inside, text(key), text(key + ".about"), shown, value, from, to, step, changed, set) + 12;
 		return changed ? std::optional(value) : std::nullopt;
 	};
 	auto turn = [&](const char * id, bool value) -> std::optional<bool> {
@@ -288,7 +293,7 @@ float panel::body_page(widgets & w, const snapshot & now)
 	};
 
 	const float tall = c.user_height > 0 ? std::round(c.user_height * 100) : 165;
-	if (auto v = slide("height", c.user_height > 0 ? format_text("menu.meters", number("%.2f", c.user_height)) : text("menu.not_set"), tall, 120, 220, 1))
+	if (auto v = slide("height", c.user_height > 0 ? format_text("menu.meters", number("%.2f", c.user_height)) : text("menu.not_set"), tall, 120, 220, 1, c.user_height > 0))
 		act.change(json{{"height_cm", *v}}.dump());
 	if (auto v = slide("hip_motion", number("%.0f %%", c.hip_motion * 100), c.hip_motion * 100, 0, 300, 5))
 		act.change(json{{"hip_motion", *v}}.dump());
@@ -379,6 +384,19 @@ float panel::controllers_page(widgets & w, const snapshot & now)
 		names.push_back(text(std::string("menu.buttons.") + i.key));
 	y += w.choices("action", margin, y, inside, names, chosen_action, changed) + 14;
 	const auto & chosen = actions[size_t(chosen_action)];
+
+	auto turn = [&](const char * key, const char * about, bool value, json (*patch)(bool)) {
+		bool pressed = false;
+		y += w.toggle(key, margin, y, inside, text(key), about ? std::string_view(text(about)) : std::string_view(), value, pressed) + 4;
+		if (pressed)
+			act.change(patch(value).dump());
+	};
+	y -= 6;
+	if (chosen_action == 0)
+		turn("menu.legs_by_hand", "menu.legs_by_hand.about", c.legs_by_hand, [](bool v) { return json{{"legs_by_hand", v}}; });
+	else
+		turn("menu.drag.on", "menu.drag.about", c.space_drag.enabled, [](bool v) { return json{{"space_drag", {{"enabled", v}}}}; });
+	y += 4;
 	auto next = chosen.now;
 	const bool right = next.hand.value_or(1);
 	const bool hold = chosen.mode == press_mode::hold;
@@ -491,19 +509,7 @@ float panel::controllers_page(widgets & w, const snapshot & now)
 			y += w.write(margin, y, inside, format_text("menu.buttons.same", text(std::string("menu.buttons.") + i.key)), 14, colors::bad) + 8;
 	}
 
-	auto turn = [&](const char * key, const char * about, bool value, json (*patch)(bool)) {
-		bool pressed = false;
-		y += w.toggle(key, margin, y, inside, text(key), about ? std::string_view(text(about)) : std::string_view(), value, pressed) + 4;
-		if (pressed)
-			act.change(patch(value).dump());
-	};
-	if (chosen_action == 0)
-	{
-		turn("menu.legs_by_hand", "menu.legs_by_hand.about", c.legs_by_hand, [](bool v) { return json{{"legs_by_hand", v}}; });
-		return y;
-	}
-	turn("menu.drag.on", "menu.drag.about", c.space_drag.enabled, [](bool v) { return json{{"space_drag", {{"enabled", v}}}}; });
-	if (c.space_drag.enabled)
+	if (chosen_action != 0 and c.space_drag.enabled)
 	{
 		float speed = c.space_drag.speed * 100;
 		bool moved = false;
@@ -564,6 +570,99 @@ float panel::more_page(widgets & w, const snapshot & now)
 	y += 62;
 	y += w.write(margin, y, inside, std::string(names::display) + " " + SHAUNA_FBT_SIMULATION_VERSION, 14, colors::soft);
 	return y;
+}
+
+float panel::donations_list(widgets & w, double time)
+{
+	constexpr float photo = 96;
+	float y = 26;
+	w.picture("donate/photo.png", margin, y, photo, photo);
+	{
+		const float x = margin + photo + 20, room = inside - photo - 20 - 24;
+		const float title = w.text_height(text("menu.donate.title"), 28, true, room), about = w.text_height(text("menu.donate.about"), 15, false, room);
+		const float top = y + (photo - title - about - 4) / 2;
+		w.write(x, top, room, text("menu.donate.title"), 28, colors::ink, true);
+		w.write(x, top + title + 4, room, text("menu.donate.about"), 15, colors::soft);
+	}
+	y += photo + 20;
+
+	struct way
+	{
+		const char * icon;
+		std::string title, tag;
+		const char * tag_icon;
+		std::string shown;
+		std::string_view value;
+		bool page = false;
+	};
+	const way ways[]{
+	        {"donate/card.png", text("menu.donate.card"), "Ko-fi", "", std::string(donations::page.substr(donations::page.find("//") + 2)), donations::page, true},
+	        {"donate/transfer.png", "Mercado Pago", "Argentina", "", format_text("menu.donate.alias", donations::alias), donations::alias},
+	        {"donate/usdt.png", "USDT", text("menu.donate.trc20"), "donate/tron.png", std::string(donations::usdt), donations::usdt},
+	        {"donate/ltc.png", "LTC", text("menu.donate.litecoin"), "donate/ltc.png", std::string(donations::ltc), donations::ltc},
+	};
+	if (time > copied_until)
+		copied.clear();
+	for (const auto & i: ways)
+	{
+		constexpr float tall = 80, icon = 46, press = 100;
+		w.box(margin, y, inside, tall, colors::lilac, 14);
+		w.picture(i.icon, margin + 14, y + (tall - icon) / 2, icon, icon);
+		const float x = margin + 14 + icon + 14;
+		const bool pressable = bool(i.page ? act.open_page : act.copy);
+		const float right = margin + inside - 14, room = (pressable ? right - press - 12 : right) - x;
+		w.write(x, y + 17, room, i.title, 17, colors::ink, true);
+		w.tag(x + w.measure(i.title, 17, true) + 10, y + 16, i.tag, i.tag_icon);
+		const float size = std::min(15.f, 15 * room / w.measure(i.shown, 15, false));
+		w.write(x, y + 44 + (15 - size) / 2, 0, i.shown, size, colors::ink);
+		if (not pressable)
+			;
+		else if (i.page)
+		{
+			if (w.button("open", right - press, y + 19, press, 42, text("menu.donate.open"), look::warm))
+				act.open_page(std::string(i.value));
+		}
+		else
+		{
+			const bool done = copied == i.value;
+			if (w.button(i.icon, right - press, y + 19, press, 42, text(done ? "menu.donate.copied" : "menu.donate.copy"), done ? look::chosen : look::main))
+			{
+				act.copy(std::string(i.value));
+				copied = i.value;
+				copied_until = time + 2;
+			}
+		}
+		y += tall + 10;
+	}
+	y += 4;
+	y += w.write(margin, y, inside, text("menu.donate.network"), 15, colors::bad, true) + 4;
+	if (not act.copy)
+		y += w.write(margin, y, inside, text("menu.donate.outside"), 15, colors::soft) + 4;
+	return y;
+}
+
+void panel::donate(double time)
+{
+	const float s = paint.scale();
+	ImGui::SetNextWindowPos({0, 0});
+	ImGui::SetNextWindowSize({float(paint.width()), float(paint.height())});
+	ImGui::Begin("donations", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings);
+	constexpr float wide = inside + 2 * margin, x = (width - wide) / 2;
+	const float y = (height - donations_height) / 2;
+	{
+		widgets w(paint);
+		w.box(0, 0, width, height, (colors::ink & 0xffffff) | 150u << 24);
+		w.box(x, y, wide, donations_height, colors::paper, 20);
+	}
+	ImGui::SetCursorScreenPos({x * s, y * s});
+	widgets w(paint);
+	donations_height = donations_list(w, time) + 22;
+	const bool closed = w.button("close-donations", wide - 14 - sign_size, 14, sign_size, sign::close);
+	const auto mouse = ImGui::GetIO().MousePos;
+	const bool outside = mouse.x < x * s or mouse.x > (x + wide) * s or mouse.y < y * s or mouse.y > (y + donations_height) * s;
+	if (closed or (outside and ImGui::IsMouseClicked(ImGuiMouseButton_Left)))
+		donating = false;
+	ImGui::End();
 }
 
 void panel::draw(const snapshot & now, const update_state & update, double time)
@@ -698,5 +797,7 @@ void panel::draw(const snapshot & now, const update_state & update, double time)
 	}
 	ImGui::End();
 	ImGui::PopStyleColor();
+	if (donating)
+		donate(time);
 }
 }

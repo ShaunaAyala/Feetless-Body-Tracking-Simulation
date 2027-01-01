@@ -8,8 +8,6 @@
 #include "shauna/fbt/simulation/core/report.h"
 #include "shauna/fbt/simulation/core/text.h"
 
-#include <fstream>
-#include <iterator>
 #include <magic_enum.hpp>
 #include <nlohmann/json.hpp>
 #include <set>
@@ -25,8 +23,7 @@ namespace
 {
 std::string read_file(const fs::path & path)
 {
-	std::ifstream file(path, std::ios::binary);
-	return {std::istreambuf_iterator<char>(file), {}};
+	return platform::read_whole(path).value_or("");
 }
 
 struct reply
@@ -229,7 +226,7 @@ void link::run(std::stop_token stop)
 	bool connected = false;
 	auto next_slow = std::chrono::steady_clock::now();
 	auto next_try = next_slow;
-	while (not stop.stop_requested())
+	while (true)
 	{
 		std::string changes, content;
 		bool calibrate_now = false;
@@ -240,7 +237,7 @@ void link::run(std::stop_token stop)
 			content = std::exchange(new_poses, {});
 			calibrate_now = std::exchange(calibration, false);
 		}
-		if (stop.stop_requested() and changes.empty())
+		if (stop.stop_requested() and changes.empty() and content.empty())
 			break;
 		const auto time = std::chrono::steady_clock::now();
 		const bool slow = time >= next_slow or not content.empty();
@@ -294,13 +291,11 @@ void link::run(std::stop_token stop)
 		{
 			if (not changes.empty())
 			{
-				if (connected)
-				{
-					if (const auto res = driver.ask("PATCH", "settings", changes); res.status != 200)
-						throw std::runtime_error(reason(res));
-				}
-				else
+				const auto res = connected ? driver.ask("PATCH", "settings", changes) : reply{};
+				if (res.status == 0)
 					change_settings(settings_path, changes);
+				else if (res.status != 200)
+					throw std::runtime_error(reason(res));
 			}
 			if (not content.empty())
 			{

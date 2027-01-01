@@ -9,6 +9,10 @@
   <a href="README.es.md"><b>Español</b></a>
 </p>
 
+<p align="center">
+  <a href="https://ko-fi.com/shaunaayala"><img src="media/kofi.png" alt="Support me on Ko-fi" height="44"></a>
+</p>
+
 **Feetless Body Tracking Simulation** is a SteamVR driver that works out where your body is from your headset and both controllers, and gives it to games as eight trackers: hips, chest, knees, feet and elbows.
 
 <p align="center">
@@ -97,7 +101,7 @@ The ones you are most likely to change:
 | `leg_smoothing` | Smoothing of the legs when your hands move them |
 | `vrchat_calibration` | Pulling the triggers for you when VRChat calibrates |
 | `calibration_sound` | Two clicks when a calibration is done |
-| `legs_by_hand` | Moving the legs with your hands |
+| `legs_by_hand` | Moving the legs with your hands. Off by default |
 | `space_drag` | Moving the world with your hand. Off by default |
 | `buttons` | The controller buttons for both |
 | `prediction_ms` | How far ahead of you the body goes, so that it is not late |
@@ -135,7 +139,7 @@ On all fours the knees stay on the floor, so only the hips and the feet follow a
   <img src="media/controllers.png" alt="The page of the controllers: a Quest 3 controller with the trigger and the stick marked, and the combination written next to it" width="720">
 </p>
 
-To move a leg, **pull the trigger and push the stick in** on that side: the controller vibrates and the leg follows your hand. Do the same again to let it go.
+Moving the legs with your hands is off until you turn it on in the menu, in **Controllers → Move the leg**. Then, to move a leg, **pull the trigger and push the stick in** on that side: the controller vibrates and the leg follows your hand. Do the same again to let it go.
 
 **Controllers** is where you choose other buttons, by pressing them on the drawing or below it. Several can be combined, and you decide whether they **toggle** (once to start and once more to let go) or are **held**: the leg lets go when you release the buttons, and one of them is enough to go on. With SteamVR open, the button that you press lights up in the drawing, and if something fails it says what. It works with the controllers of Quest, Index, HP Reverb and Windows Mixed Reality; with others, assign them first in SteamVR, in **Settings → Controllers → Manage Controller Bindings → FBT Simulation**.
 

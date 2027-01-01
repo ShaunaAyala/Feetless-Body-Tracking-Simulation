@@ -7,8 +7,6 @@
 
 #include <cstdio>
 #include <ctime>
-#include <fstream>
-#include <iterator>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
@@ -21,8 +19,7 @@ constexpr size_t longest = 60'000;
 
 std::string read_end(const fs::path & path)
 {
-	std::ifstream file(path, std::ios::binary);
-	std::string res{std::istreambuf_iterator<char>(file), {}};
+	auto res = platform::read_whole(path).value_or("");
 	if (res.size() > longest)
 	{
 		const auto line = res.find('\n', res.size() - longest);
@@ -58,8 +55,7 @@ std::string make_report(const fs::path & config, const fs::path & data, std::str
 	section("SteamVR", state.empty() ? std::string_view(text("report.closed")) : state);
 	try
 	{
-		std::ifstream file(config / "settings.json", std::ios::binary);
-		section("settings.json", settings::parse(std::string{std::istreambuf_iterator<char>(file), {}}).to_json());
+		section("settings.json", settings::parse(platform::read_whole(config / "settings.json").value_or("")).to_json());
 	}
 	catch (const std::exception & e)
 	{

@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,7 @@ std::string system_language();
 
 std::tm local_time(std::time_t);
 std::FILE * open_to_write(const std::filesystem::path &);
+std::optional<std::string> read_whole(const std::filesystem::path &);
 bool replace_file(const std::filesystem::path &, std::string_view content, bool only_for_this_user);
 std::string to_show(const std::filesystem::path &);
 

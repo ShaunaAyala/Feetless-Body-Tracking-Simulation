@@ -9,6 +9,10 @@
   <a href="README.md"><b>English</b></a>
 </p>
 
+<p align="center">
+  <a href="https://ko-fi.com/shaunaayala"><img src="media/kofi-es.png" alt="Apóyame en Ko-fi" height="44"></a>
+</p>
+
 **Feetless Body Tracking Simulation** es un driver de SteamVR que calcula dónde está tu cuerpo a partir del visor y los dos mandos, y se lo da a los juegos como ocho trackers: cadera, pecho, rodillas, pies y codos.
 
 <p align="center">
@@ -97,7 +101,7 @@ Los que es más probable que cambies:
 | `leg_smoothing` | Suavizado de las piernas al moverlas con las manos |
 | `vrchat_calibration` | Apretar los gatillos por ti al calibrar VRChat |
 | `calibration_sound` | Dos clics al terminar de calibrar |
-| `legs_by_hand` | Mover las piernas con las manos |
+| `legs_by_hand` | Mover las piernas con las manos. Apagado por defecto |
 | `space_drag` | Mover el mundo con la mano. Apagado por defecto |
 | `buttons` | Los botones de los mandos para las dos cosas |
 | `prediction_ms` | Cuánto se adelanta el cuerpo, para no llegar tarde |
@@ -135,7 +139,7 @@ A cuatro patas las rodillas se quedan en el suelo, así que solo la cadera y los
   <img src="media/controllers-es.png" alt="La página de los mandos: un mando de Quest 3 con el gatillo y el stick marcados, y al lado la combinación escrita" width="720">
 </p>
 
-Para mover una pierna, **aprieta el gatillo y hunde el stick** de ese lado: el mando vibra y la pierna sigue tu mano. Haz lo mismo otra vez para soltarla.
+Mover las piernas con las manos está apagado hasta que lo actives en el menú, en **Mandos → Mover la pierna**. Entonces, para mover una pierna, **aprieta el gatillo y hunde el stick** de ese lado: el mando vibra y la pierna sigue tu mano. Haz lo mismo otra vez para soltarla.
 
 En **Mandos** se eligen otros botones, tocándolos en el dibujo o debajo. Se pueden combinar varios, y decidir si se **alternan** (una vez para empezar y otra para soltar) o se **mantienen**: la pierna se suelta al dejar los botones, y para seguir basta con uno. Con SteamVR abierto, el botón que aprietas se marca en el dibujo, y si algo falla dice qué. Funciona con los mandos de Quest, Index, HP Reverb y Windows Mixed Reality; con otros, asígnalos antes en SteamVR, en **Ajustes → Mandos → Administrar asignaciones de mandos → FBT Simulation**.
 

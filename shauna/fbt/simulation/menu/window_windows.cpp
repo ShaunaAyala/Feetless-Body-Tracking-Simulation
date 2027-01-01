@@ -1,6 +1,7 @@
 #include "shauna/fbt/simulation/menu/window.h"
 
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 #include <utility>
 #include <windows.h>
@@ -220,6 +221,31 @@ std::string window::copied()
 	}
 	CloseClipboard();
 	return res;
+}
+
+void window::copy(const std::string & text)
+{
+	const auto content = wide(text);
+	const size_t size = (content.size() + 1) * sizeof(wchar_t);
+	bool open = false;
+	for (int i = 0; i < 20 and not(open = OpenClipboard(own->handle)); ++i)
+		Sleep(5);
+	if (not open)
+		return;
+	if (const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size))
+	{
+		if (void * place = GlobalLock(memory))
+		{
+			std::memcpy(place, content.c_str(), size);
+			GlobalUnlock(memory);
+			EmptyClipboard();
+			if (not SetClipboardData(CF_UNICODETEXT, memory))
+				GlobalFree(memory);
+		}
+		else
+			GlobalFree(memory);
+	}
+	CloseClipboard();
 }
 
 bool window::find(const std::string & title)

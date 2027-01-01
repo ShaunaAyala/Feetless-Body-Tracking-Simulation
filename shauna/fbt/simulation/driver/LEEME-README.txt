@@ -38,10 +38,11 @@ Poses y animaciones
  2. Copia el código, o el mensaje entero, y pulsa «Pegar una pose» en «Poses», en la ventana del menú.
 
 Mover las piernas con las manos
- 1. Aprieta el gatillo y, sin soltarlo, hunde el stick del mismo mando. El mando vibra y esa pierna sigue tu mano.
- 2. Haz lo mismo otra vez para soltarla. Con «Mantener (hold)», en «Mandos», se suelta al dejar los botones: basta con
+ 1. Está apagado: actívalo en el menú, en «Mandos», con «Mover las piernas con las manos».
+ 2. Aprieta el gatillo y, sin soltarlo, hunde el stick del mismo mando. El mando vibra y esa pierna sigue tu mano.
+ 3. Haz lo mismo otra vez para soltarla. Con «Mantener (hold)», en «Mandos», se suelta al dejar los botones: basta con
     seguir apretando uno de los dos.
- 3. Los botones se cambian en el menú, en «Mandos»: tócalos en el dibujo del mando. El juego también los recibe. Si el gesto de una mano
+ 4. Los botones se cambian en esa misma página: tócalos en el dibujo del mando. El juego también los recibe. Si el gesto de una mano
     se queda bloqueado en VRChat, elige una combinación sin el stick.
 
 Space drag (mover el mundo con la mano): está apagado
@@ -109,10 +110,11 @@ Poses and animations
  2. Copy the code, or the whole message, and press "Paste a pose" in "Poses", in the window of the menu.
 
 Moving the legs with your hands
- 1. Pull the trigger and, without releasing it, push in the stick of the same controller. It vibrates, and that leg follows your hand.
- 2. Do the same again to let it go. With "Hold", in "Controllers", it lets go when you release the buttons:
+ 1. It is off: turn it on in the menu, in "Controllers", with "Move your legs with your hands".
+ 2. Pull the trigger and, without releasing it, push in the stick of the same controller. It vibrates, and that leg follows your hand.
+ 3. Do the same again to let it go. With "Hold", in "Controllers", it lets go when you release the buttons:
     keeping one of them pressed is enough.
- 3. The buttons are changed in the menu, in "Controllers": press them on the drawing of the controller. The game gets them too. If the
+ 4. The buttons are changed in that same page: press them on the drawing of the controller. The game gets them too. If the
     gesture of a hand stays locked in VRChat, choose a combination without the stick.
 
 Space drag (moving the world with your hand): it is off

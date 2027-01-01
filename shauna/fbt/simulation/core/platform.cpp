@@ -2,12 +2,15 @@
 
 #include "shauna/fbt/simulation/core/names.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
+#include <thread>
 
 #ifdef _WIN32
 #include <windows.h>
 
+#include <io.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <timeapi.h>
@@ -261,10 +264,39 @@ std::FILE * open_to_write(const fs::path & path)
 #endif
 }
 
-bool replace_file(const fs::path & chosen, std::string_view content, bool only_for_this_user)
+std::optional<std::string> read_whole(const fs::path & path)
+{
+#ifdef _WIN32
+	const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (file == INVALID_HANDLE_VALUE)
+		return std::nullopt;
+	std::string res;
+	char part[4096];
+	DWORD count = 0;
+	bool good = false;
+	while ((good = ReadFile(file, part, sizeof(part), &count, nullptr)) and count > 0)
+		res.append(part, count);
+	CloseHandle(file);
+	return good ? std::optional(std::move(res)) : std::nullopt;
+#else
+	std::FILE * file = std::fopen(path.c_str(), "r");
+	if (not file)
+		return std::nullopt;
+	std::string res;
+	char part[4096];
+	while (const size_t count = std::fread(part, 1, sizeof(part), file))
+		res.append(part, count);
+	const bool good = not std::ferror(file);
+	std::fclose(file);
+	return good ? std::optional(std::move(res)) : std::nullopt;
+#endif
+}
+
+namespace
+{
+bool try_to_replace(const fs::path & path, std::string_view content, bool only_for_this_user)
 {
 	std::error_code ec;
-	const auto path = fs::is_symlink(chosen, ec) ? fs::weakly_canonical(chosen, ec) : chosen;
 	auto temporary = path;
 	temporary += ".tmp";
 	fs::create_directories(path.parent_path(), ec);
@@ -278,7 +310,12 @@ bool replace_file(const fs::path & chosen, std::string_view content, bool only_f
 #endif
 	if (not file)
 		return false;
-	const bool written = std::fwrite(content.data(), 1, content.size(), file) == content.size();
+	bool written = std::fwrite(content.data(), 1, content.size(), file) == content.size() and std::fflush(file) == 0;
+#ifdef _WIN32
+	written = written and _commit(_fileno(file)) == 0;
+#else
+	written = written and fsync(fileno(file)) == 0;
+#endif
 	const bool closed = std::fclose(file) == 0;
 	if (written and closed)
 	{
@@ -288,6 +325,23 @@ bool replace_file(const fs::path & chosen, std::string_view content, bool only_f
 	}
 	fs::remove(temporary, ec);
 	return false;
+}
+}
+
+bool replace_file(const fs::path & chosen, std::string_view content, bool only_for_this_user)
+{
+	std::error_code ec;
+	const auto path = fs::is_symlink(chosen, ec) ? fs::weakly_canonical(chosen, ec) : chosen;
+#ifdef _WIN32
+	const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+	while (std::chrono::steady_clock::now() < limit)
+	{
+		if (try_to_replace(path, content, only_for_this_user))
+			return true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+#endif
+	return try_to_replace(path, content, only_for_this_user);
 }
 
 std::string to_show(const fs::path & path)

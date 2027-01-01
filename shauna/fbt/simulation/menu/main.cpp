@@ -52,6 +52,8 @@ int in_window(const std::filesystem::path & data, const std::filesystem::path & 
 			                                 ++own_messages;
 		                                 }
 	                                 },
+	                                 .copy = [&](const std::string & value) { window.copy(value); },
+	                                 .open_page = [](const std::string & url) { menu::window::open_page(url); },
 	                                 .update = [&] { updates.start(); },
 	                                 .minimize = [&] { window.minimize(); },
 	                                 .close = [&] { closing = true; },

@@ -27,6 +27,7 @@ public:
 	void close();
 	void minimize();
 	std::string copied();
+	void copy(const std::string & text);
 
 	static bool find(const std::string & title);
 	static void show_error(const std::string & title, const std::string & message);

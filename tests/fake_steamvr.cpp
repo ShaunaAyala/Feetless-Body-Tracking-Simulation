@@ -365,7 +365,8 @@ bool logged(std::string_view text)
 
 void write_settings(const std::string & more)
 {
-	std::ofstream(directory / "settings.json", std::ios::binary) << "{\"language\": \"es\", \"height_cm\": 170" << more << "}";
+	const char * legs = more.contains("legs_by_hand") ? "" : ", \"legs_by_hand\": true";
+	std::ofstream(directory / "settings.json", std::ios::binary) << "{\"language\": \"es\", \"height_cm\": 170" << legs << more << "}";
 }
 
 pose raw(pose p)
@@ -455,8 +456,7 @@ int test_legs()
 		}
 	});
 	auto press = [](const std::string & left, const std::string & right = {}) {
-		std::ofstream(directory / "press.tmp") << left << "\n" << right << "\n";
-		fs::rename(directory / "press.tmp", directory / "press.txt");
+		CHECK(platform::replace_file(directory / "press.txt", left + "\n" + right + "\n", false));
 		wait(150ms);
 	};
 	auto read = [](const char * name) {

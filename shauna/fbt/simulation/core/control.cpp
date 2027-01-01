@@ -7,8 +7,6 @@
 #include "shauna/fbt/simulation/core/text.h"
 
 #include <cmath>
-#include <fstream>
-#include <iterator>
 #include <magic_enum.hpp>
 #include <nlohmann/json.hpp>
 #include <random>
@@ -49,8 +47,7 @@ http_response good(const json & body)
 
 std::string read_file(const fs::path & path)
 {
-	std::ifstream file(path, std::ios::binary);
-	return {std::istreambuf_iterator<char>(file), {}};
+	return platform::read_whole(path).value_or("");
 }
 
 double centimeters(float meters)

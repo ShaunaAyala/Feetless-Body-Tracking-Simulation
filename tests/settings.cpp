@@ -5,6 +5,7 @@
 #include "shauna/fbt/simulation/core/settings.h"
 #include "shauna/fbt/simulation/core/text.h"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace shauna::fbt::simulation;
@@ -169,7 +171,7 @@ void test_buttons()
 	CHECK(s.buttons.legs.held == (grip | button_b) and s.buttons.drag.hand == 0 and s.buttons.drag_back == settings{}.buttons.drag_back);
 	CHECK(error(R"({"buttons": {"legs": "right: grip"}})").find("legs") != std::string::npos);
 	CHECK(error(R"({"buttons": {"drag": "grip"}})").find("drag") != std::string::npos);
-	CHECK(settings{}.wants_buttons() and not settings::parse(R"({"legs_by_hand": false})").wants_buttons() and not settings::parse(R"({"enabled": false})").wants_buttons());
+	CHECK(not settings{}.wants_buttons() and settings::parse(R"({"legs_by_hand": true})").wants_buttons() and not settings::parse(R"({"legs_by_hand": true, "enabled": false})").wants_buttons());
 
 	leg_buttons legs;
 	const std::array none{false, false}, both{true, true}, left{true, false};
@@ -282,6 +284,74 @@ void test_file()
 	set_log({});
 	fs::remove_all(directory);
 }
+
+void test_busy_file()
+{
+	const auto directory = fs::temp_directory_path() / "shauna-fbt-simulation-busy";
+	fs::remove_all(directory);
+	const auto path = directory / "settings.json";
+	settings_file(path).create();
+	set_log([](log_level, std::string_view) {});
+	std::atomic<bool> done = false;
+	int reads = 0, wrong = 0, lost = 0;
+	{
+		std::jthread reader([&] {
+			settings_file file(path);
+			while (not done)
+			{
+				file.forget();
+				if (const auto now = file.poll())
+				{
+					++reads;
+					wrong += now->user_height != 0 and not now->twerk;
+				}
+			}
+		});
+		change_settings(path, R"({"twerk": true})");
+		for (int i = 0; i < 200; ++i)
+		{
+			const int height = 150 + i % 50;
+			try
+			{
+				change_settings(path, "{\"height_cm\": " + std::to_string(height) + "}");
+				const auto now = settings::parse(platform::read_whole(path).value_or("{}"));
+				lost += std::lround(now.user_height * 100) != height;
+			}
+			catch (const std::exception &)
+			{
+				++lost;
+			}
+		}
+		done = true;
+	}
+	set_log({});
+	std::printf("ajustes: 200 cambios con otro programa leyendo %d veces, %d perdidos\n", reads, lost);
+	CHECK(lost == 0 and wrong == 0 and reads > 0);
+
+	for (const auto & left: {std::string(), std::string(300, '\0')})
+	{
+		std::ofstream(path, std::ios::binary | std::ios::trunc) << left;
+		CHECK(change_settings(path, R"({"height_cm": 171})").user_height > 1.7f);
+		CHECK(std::lround(settings::parse(platform::read_whole(path).value_or("{}")).user_height * 100) == 171);
+	}
+
+	fs::remove(path);
+	fs::create_directories(path / "x");
+	bool refused = false;
+	try
+	{
+		change_settings(path, R"({"twerk": true})");
+	}
+	catch (const settings_unwritable &)
+	{
+		refused = true;
+	}
+	catch (const std::exception &)
+	{
+	}
+	CHECK(refused and fs::is_directory(path / "x"));
+	fs::remove_all(directory);
+}
 }
 
 int main(int, char ** argv)
@@ -299,5 +369,6 @@ int main(int, char ** argv)
 	test_buttons();
 	test_report();
 	test_file();
+	test_busy_file();
 	return finish();
 }

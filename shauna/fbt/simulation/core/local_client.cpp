@@ -1,8 +1,8 @@
 #include "shauna/fbt/simulation/core/local_client.h"
 
+#include "shauna/fbt/simulation/core/platform.h"
+
 #include <cstdlib>
-#include <fstream>
-#include <iterator>
 #include <nlohmann/json.hpp>
 #include <string_view>
 
@@ -64,8 +64,7 @@ constexpr int quiet = 0;
 
 local_client local_client::read(const std::filesystem::path & path)
 {
-	std::ifstream file(path, std::ios::binary);
-	const auto text = nlohmann::json::parse(std::string{std::istreambuf_iterator<char>(file), {}}, nullptr, false);
+	const auto text = nlohmann::json::parse(platform::read_whole(path).value_or(""), nullptr, false);
 	local_client res;
 	if (not text.is_object() or not text.contains("url") or not text["url"].is_string() or not text.contains("key") or not text["key"].is_string())
 		return res;

@@ -5,12 +5,14 @@
 #include "shauna/fbt/simulation/core/platform.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <fstream>
-#include <iterator>
 #include <magic_enum.hpp>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 namespace
@@ -383,6 +385,20 @@ std::string unknown_key(const json & patch, const json & known, const std::strin
 }
 }
 
+namespace
+{
+std::optional<std::string> read_soon(const std::filesystem::path & path)
+{
+	for (int i = 0; i < 100; ++i)
+	{
+		if (auto res = platform::read_whole(path))
+			return res;
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	return std::nullopt;
+}
+}
+
 settings change_settings(const std::filesystem::path & path, std::string_view patch)
 {
 	const auto changes = json::parse(patch, nullptr, false);
@@ -396,12 +412,15 @@ settings change_settings(const std::filesystem::path & path, std::string_view pa
 
 	settings current;
 	std::error_code ec;
-	if (std::filesystem::exists(path, ec))
+	if (std::filesystem::status(path, ec).type() != std::filesystem::file_type::not_found)
 	{
+		const auto written = read_soon(path);
+		if (not written)
+			throw settings_unwritable(format_text("settings.unwritable", platform::to_show(path)));
 		try
 		{
-			std::ifstream file(path, std::ios::binary);
-			current = settings::parse(std::string{std::istreambuf_iterator<char>(file), {}});
+			if (written->find_first_not_of(std::string_view(" \t\r\n\0", 5)) != std::string::npos)
+				current = settings::parse(*written);
 		}
 		catch (const std::exception & e)
 		{
@@ -442,15 +461,16 @@ std::optional<settings> settings_file::poll()
 	missing = false;
 	if (time == read_time)
 		return std::nullopt;
+	const auto text = platform::read_whole(path_);
+	if (not text)
+		return std::nullopt;
 	read_time = time;
 
 	try
 	{
-		std::ifstream file(path_, std::ios::binary);
-		const std::string text{std::istreambuf_iterator<char>(file), {}};
-		if (text.empty())
+		if (text->empty())
 			return std::nullopt;
-		const auto res = settings::parse(text);
+		const auto res = settings::parse(*text);
 		log_info("settings.loaded", platform::to_show(path_));
 		return res;
 	}

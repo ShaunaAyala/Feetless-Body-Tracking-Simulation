@@ -22,6 +22,8 @@ inline constexpr ImU32 line = IM_COL32(0xe2, 0xdc, 0xee, 255);
 inline constexpr ImU32 off = IM_COL32(0xc9, 0xb8, 0xe4, 255);
 inline constexpr ImU32 night = IM_COL32(0x1b, 0x1e, 0x26, 255);
 inline constexpr ImU32 good = IM_COL32(0x1c, 0x85, 0x5a, 255);
+inline constexpr ImU32 coral = IM_COL32(0xff, 0x5e, 0x5b, 255);
+inline constexpr ImU32 coral_over = IM_COL32(0xe8, 0x3f, 0x3c, 255);
 inline constexpr ImU32 bad = IM_COL32(0xb0, 0x21, 0x4a, 255);
 }
 
@@ -31,6 +33,7 @@ enum class look
 	second,
 	quiet,
 	chosen,
+	warm,
 };
 
 enum class sign
@@ -59,13 +62,15 @@ public:
 	float write(float x, float y, float width, std::string_view text, float size = 16, ImU32 color = colors::ink, bool bold = false, float align = 0);
 	float measure(std::string_view text, float size, bool bold) const;
 	float text_height(std::string_view text, float size, bool bold, float width) const;
+	float tag(float x, float y, std::string_view text, const std::string & icon = {});
 	bool picture(const std::string & name, float x, float y, float width, float height, float fade = 1);
 
 	bool button(const std::string & id, float x, float y, float width, float height, std::string_view label, look = look::main, bool enabled = true);
 	bool button(const std::string & id, float x, float y, float size, sign, bool on = false);
+	bool heart(const std::string & id, float x, float y, float width, float height, std::string_view label);
 	bool zone(const std::string & id, float x, float y, float width, float height);
 	float toggle(const std::string & id, float x, float y, float width, std::string_view title, std::string_view about, bool & value, bool & changed, const std::string & icon = {});
-	float slider(const std::string & id, float x, float y, float width, std::string_view title, std::string_view about, std::string_view shown, float & value, float from, float to, float step, bool & changed);
+	float slider(const std::string & id, float x, float y, float width, std::string_view title, std::string_view about, std::string_view shown, float & value, float from, float to, float step, bool & changed, bool set = true);
 	float choices(const std::string & id, float x, float y, float width, const std::vector<std::string> & names, int & chosen, bool & changed);
 	bool card(const std::string & id, float x, float y, float width, float height, std::string_view title, const std::string & picture, bool chosen);
 	void progress(float x, float y, float width, float part);
