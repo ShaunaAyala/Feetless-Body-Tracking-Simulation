@@ -693,9 +693,9 @@ int test_legs()
 			}
 		}
 	});
-	auto press = [](const std::string & left, const std::string & right = {}) {
+	auto press = [](const std::string & left, const std::string & right = {}, std::chrono::milliseconds time = 150ms) {
 		CHECK(platform::replace_file(directory / "press.txt", left + "\n" + right + "\n", false));
-		wait(150ms);
+		wait(time);
 	};
 	auto read = [](const char * name) {
 		std::stringstream text;
@@ -798,7 +798,7 @@ int test_legs()
 	};
 	write_settings(R"(, "space_drag": {"enabled": true})");
 	wait(2500ms);
-	press("", "S");
+	press("", "S", 60ms);
 	press("", "TS");
 	press("");
 	CHECK(times() == 1);
@@ -857,7 +857,7 @@ int test_legs()
 	CHECK(times() == before + 1);
 	press("", "TS");
 	press("");
-	press("", "S");
+	press("", "S", 60ms);
 	press("", "TS");
 	press("");
 	CHECK(times() == before + 2);

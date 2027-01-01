@@ -36,6 +36,10 @@ public:
 	{
 		return finished;
 	}
+	bool busy() const
+	{
+		return now == waiting or now == working;
+	}
 	bool wants_menu() const
 	{
 		return open_menu;

@@ -205,13 +205,15 @@ struct screen
 		paint.press(false);
 		frames(10);
 	}
-	void wait()
+	void wait(std::chrono::seconds most = 40s)
 	{
-		for (int i = 0; i < 100; ++i)
+		const auto end = std::chrono::steady_clock::now() + most;
+		while (std::chrono::steady_clock::now() < end and steps.busy())
 		{
 			std::this_thread::sleep_for(20ms);
 			frames(4);
 		}
+		frames(60);
 	}
 	void save(const std::string & name)
 	{
@@ -259,7 +261,7 @@ void window()
 		const auto open = directory / "setup-test" / "in-use";
 		write(open, "");
 		screen s(where, assistant::update);
-		s.wait();
+		s.wait(2s);
 		s.save("5-cierra");
 		CHECK(installed_version(where) == "0.0.9");
 		fs::remove(open);
