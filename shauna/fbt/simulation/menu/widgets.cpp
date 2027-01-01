@@ -164,6 +164,17 @@ bool widgets::heart(const std::string & id, float x, float y, float width, float
 	return pressed;
 }
 
+bool widgets::discord(const std::string & id, float x, float y, float size)
+{
+	ImGui::SetCursorScreenPos(at(x, y));
+	const bool pressed = ImGui::InvisibleButton(id.c_str(), {size * s, size * s});
+	const float over = soften(ImGui::GetItemID(), ImGui::IsItemHovered());
+	box(x, y, size, size, mix(colors::discord, colors::discord_over, over), 10);
+	const float logo = size * .58f;
+	picture("discord.png", x + (size - logo) / 2, y + (size - logo) / 2, logo, logo);
+	return pressed;
+}
+
 float widgets::tag(float x, float middle, std::string_view text, const std::string & icon)
 {
 	constexpr float height = 22, size = 13;

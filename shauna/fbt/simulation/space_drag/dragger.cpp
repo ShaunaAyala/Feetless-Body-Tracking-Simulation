@@ -4,6 +4,8 @@
 #include "shauna/fbt/simulation/core/platform.h"
 #include "shauna/fbt/simulation/core/text.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -16,6 +18,8 @@ namespace shauna::fbt::simulation
 namespace
 {
 constexpr int64_t together = 300'000'000;
+
+constexpr int64_t second = 1'000'000'000;
 }
 
 dragger::dragger(vr::IVRSystem & system, vr::IVRInput & input, vr::IVROverlay & overlays, vr::IVRChaperoneSetup & setup, vr::IVRApplications & applications, vr::IVRDebug & driver, messenger & to_driver, const std::filesystem::path & manifest) :
@@ -39,8 +43,52 @@ void dragger::start_over()
 {
 	stop_dragging();
 	drag.clear();
+	bed = {};
 	space.restore();
 	known = false;
+}
+
+bool dragger::know_room()
+{
+	known = space.read();
+	universe = current_universe();
+	if (not known)
+		log_warning("drag.room");
+	return known;
+}
+
+void dragger::place_room()
+{
+	const auto offset = drag.offset() + glm::vec3(0, bed.now, 0);
+	if (offset == glm::vec3{})
+		space.restore();
+	else if (known)
+		space.move(offset);
+}
+
+void dragger::move_bed(const settings & current, int64_t now)
+{
+	if (now < bed_wait)
+		return;
+	if (const float height = current.bed_raise(); height != bed.to)
+	{
+		if (not known and not know_room())
+		{
+			bed_wait = now + second;
+			return;
+		}
+		if (height == 0)
+			log_info("bed.off");
+		else
+			log_info("bed.on", height * 100);
+		bed = {.from = bed.now, .to = height, .now = bed.now, .start = now};
+	}
+	if (bed.now == bed.to)
+		return;
+	const float part = std::clamp(float(now - bed.start) / (0.5f * second), 0.f, 1.f);
+	bed_moved = now;
+	bed.now = part < 1 ? std::lerp(bed.from, bed.to, part * part * (3 - 2 * part)) : bed.to;
+	place_room();
 }
 
 void dragger::stop_dragging()
@@ -232,9 +280,15 @@ bool dragger::update(const settings & current, int64_t now)
 					start_over();
 				break;
 			case vr::VREvent_ChaperoneRoomSetupStarting:
+				start_over();
+				bed_wait = now + 120 * second;
+				break;
 			case vr::VREvent_ChaperoneRoomSetupCommitted:
 			case vr::VREvent_StandingZeroPoseReset:
+				if (event.eventType == vr::VREvent_StandingZeroPoseReset and bed_moved >= 0 and now - bed_moved < second and drag.offset() == glm::vec3{})
+					break;
 				start_over();
+				bed_wait = 0;
 				break;
 			default:
 				break;
@@ -242,6 +296,7 @@ bool dragger::update(const settings & current, int64_t now)
 	}
 
 	look_for_game(current, now);
+	move_bed(current, now);
 
 	vr::VRActiveActionSet_t active{};
 	active.ulActionSet = set;
@@ -267,7 +322,11 @@ bool dragger::update(const settings & current, int64_t now)
 	if (drags)
 		move_room(current, now);
 	else if (dragged)
-		start_over();
+	{
+		stop_dragging();
+		drag.clear();
+		place_room();
+	}
 	dragged = drags;
 	return true;
 }
@@ -322,23 +381,18 @@ void dragger::move_room(const settings & current, int64_t now)
 	if (drag.dragging() and not was_dragging)
 	{
 		held_since = now;
-		if (drag.offset() == glm::vec3{} or not known)
-		{
-			known = space.read();
-			universe = current_universe();
-			if (not known)
-				log_warning("drag.room");
-		}
+		if ((drag.offset() == glm::vec3{} and bed.now == 0) or not known)
+			know_room();
 		pulse(0.02f, held);
 	}
 	else if (was_dragging and not drag.dragging() and current.buttons.drag_mode == press_mode::toggle)
 		pulse(0.02f, held);
 	if (offset and *offset == glm::vec3{})
 	{
-		space.restore();
+		place_room();
 		pulse(0.06f, current.buttons.drag_back.hand.value_or(0));
 	}
-	else if (offset and known)
-		space.move(*offset);
+	else if (offset)
+		place_room();
 }
 }

@@ -46,6 +46,9 @@ Mover las piernas con las manos
  4. Los botones se cambian en esa misma página: tócalos en el dibujo del mando. El juego también los recibe. Si el gesto de una mano
     se queda bloqueado en VRChat, elige una combinación sin el stick.
 
+Modo cama: está apagado
+ - Actívalo en «Inicio» y pon la altura de tu cama: el suelo del juego sube hasta ella. Solo se enciende y se apaga a mano.
+
 Modo simple (Roblox y Minecraft): está apagado
  1. Se activa en el menú, en «Inicio», y se elige Roblox, Minecraft o los dos.
  2. En esos juegos solo hay casco y manos: los trackers se desconectan y los botones son solo del juego.
@@ -68,6 +71,7 @@ Qué mirar en la prueba
  - Gatillo y stick: ¿vibra el mando, y la pierna de ese lado sigue tu mano? ¿Se suelta al repetirlo?
  - Mientras mueves la pierna: ¿la mano de tu avatar se queda quieta, y vuelve a su sitio al soltar?
  - Con el modo simple activado, en Roblox o Minecraft: ¿desaparecen los trackers, y vuelven al salir?
+ - Con el modo cama activado: ¿sube el suelo hasta la cama, queda el avatar acostado en el suelo y vuelve todo a su sitio al apagarlo?
  - Con el space drag activado: ¿el mundo sigue a la mano, el cuerpo se mueve contigo y el stick izquierdo lo deja como estaba?
  - El menú dentro de SteamVR: ¿se ve bien, no parpadea y los botones responden?
 
@@ -125,6 +129,9 @@ Moving the legs with your hands
  4. The buttons are changed in that same page: press them on the drawing of the controller. The game gets them too. If the
     gesture of a hand stays locked in VRChat, choose a combination without the stick.
 
+Bed mode: it is off
+ - Turn it on in "Home" and set the height of your bed: the floor of the game goes up to it. Only you turn it on and off.
+
 Simple mode (Roblox and Minecraft): it is off
  1. It is turned on in the menu, in "Home", where you choose Roblox, Minecraft or both.
  2. In those games there are only the headset and the hands: the trackers are disconnected and the buttons are only for the game.
@@ -147,6 +154,7 @@ What to look at
  - Trigger and stick: does the controller vibrate, and does the leg of that side follow your hand? Does it let go the second time?
  - While you move the leg: does your avatar's hand stay still, and does it go back to its place when you let go?
  - With the simple mode on, in Roblox or Minecraft: do the trackers go away, and do they come back when you leave?
+ - With the bed mode on: does the floor go up to the bed, is the avatar lying on the floor, and does everything go back when you turn it off?
  - With space drag on: does the world follow your hand, does the body move with you, and does the left stick put it back?
  - The menu inside SteamVR: does it look right, without flickering, and do the buttons answer?
 

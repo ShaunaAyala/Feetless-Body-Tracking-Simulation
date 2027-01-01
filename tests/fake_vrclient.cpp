@@ -1,12 +1,14 @@
 #include "openvr_stand_ins.h"
 #include "shauna/fbt/simulation/core/platform.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <glm/glm.hpp>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -76,6 +78,17 @@ struct chaperone : stand_in::chaperonesetup
 	std::vector<vr::HmdQuad_t> live_walls, working_walls;
 	bool preview = false;
 	int saved = 0;
+	std::filesystem::path heights;
+	bool said = false;
+	bool dragged = false;
+
+	void write()
+	{
+		if (heights.empty())
+			return;
+		std::ofstream(heights, std::ios::app | std::ios::binary) << now().position.y - from(live).position.y << "\n";
+		said = not dragged;
+	}
 
 	chaperone()
 	{
@@ -117,10 +130,12 @@ struct chaperone : stand_in::chaperonesetup
 	{
 		shown = working;
 		preview = true;
+		write();
 	}
 	void HideWorkingSetPreview() override
 	{
 		preview = false;
+		write();
 	}
 	bool CommitWorkingCopy(vr::EChaperoneConfigFile) override
 	{
@@ -178,6 +193,8 @@ struct system : stand_in::system
 	}
 	bool PollNextEvent(vr::VREvent_t * event, uint32_t size) override
 	{
+		if (std::exchange(room.said, false))
+			events.push_back(vr::VREvent_StandingZeroPoseReset);
 		if (events.empty())
 			return false;
 		std::memset(event, 0, size);
@@ -217,6 +234,7 @@ struct inputs : stand_in::input
 	bool dragging = false, resetting = false;
 	int pulses = 0;
 	glm::vec3 grabbed{}, left_at{};
+	std::optional<float> hand_down;
 
 	vr::EVRInputError SetActionManifestPath(const char * path) override
 	{
@@ -274,6 +292,10 @@ struct inputs : stand_in::input
 				std::ofstream(directory / "seen.txt", std::ios::binary) << written;
 			dashboard_open = pressed[0].contains('M');
 			none = pressed[0].contains('N');
+			room.dragged = room.dragged or pressed[1].contains('S');
+			if (not hand_down)
+				hand_down = headset.hand.y;
+			headset.hand.y = pressed[1].contains('U') ? std::min(*hand_down + 0.3f, headset.hand.y + 0.01f) : *hand_down;
 			return vr::VRInputError_None;
 		}
 		step(++frame);
@@ -542,6 +564,8 @@ public:
 		const auto path = shauna::fbt::simulation::platform::data_directory() / (is_menu() ? "menu-test.txt" : "space-drag-test.txt");
 		buttons.second_time = std::filesystem::exists(path);
 		buttons.from_file = std::filesystem::exists(path.parent_path() / "press.txt");
+		if (std::filesystem::exists(path.parent_path() / "bed.txt"))
+			room.heights = path.parent_path() / "room.txt";
 		result.open(path, std::ios::app);
 		check(type == vr::VRApplication_Overlay and not startup, "se conecta");
 		return vr::VRInitError_None;

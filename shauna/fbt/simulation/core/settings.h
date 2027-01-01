@@ -75,6 +75,16 @@ struct settings
 		combination drag_back{.held = stick, .hand = 0};
 		bool operator==(const button_choices &) const = default;
 	} buttons;
+	struct in_bed
+	{
+		bool enabled = false;
+		float height = 0.5;
+		bool operator==(const in_bed &) const = default;
+	} bed;
+	float bed_raise() const
+	{
+		return enabled and bed.enabled ? bed.height : 0;
+	}
 	struct simple
 	{
 		bool enabled = false;
@@ -99,7 +109,7 @@ struct settings
 	}
 	bool wants_buttons() const
 	{
-		return wants_space_drag() or wants_legs_by_hand() or wants_simple_mode();
+		return wants_space_drag() or wants_legs_by_hand() or wants_simple_mode() or bed_raise() > 0;
 	}
 
 	headset_choice headset = headset_choice::automatic;

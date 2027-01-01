@@ -33,6 +33,7 @@
 - **Tiene un [menú](#menú)** dentro de SteamVR y en una ventana.
 - **Mueve las piernas con las manos,** con [los botones que elijas](#botones-de-los-mandos).
 - **Mueve el mundo con la mano,** si activas el [space drag](#space-drag).
+- **Se acuesta en tu cama,** si activas el [modo cama](#modo-cama).
 - **Se aparta en Roblox y Minecraft,** si activas el [modo simple](#modo-simple).
 - **Habla español e inglés.**
 
@@ -150,6 +151,12 @@ En **Mandos** se eligen otros botones, tocándolos en el dibujo o debajo. Se pue
 
 El juego también recibe esos botones. Si el gesto de una mano se queda bloqueado en VRChat, elige una combinación sin el stick.
 
+## Modo cama
+
+Para acostarte en tu cama y que tu avatar quede acostado en el suelo del juego, activa **Modo cama** en **Inicio** y pon **Altura de la cama**: del suelo a donde te acuestas, de 5 a 150 cm. Está apagado hasta que lo actives, y nunca se enciende ni se apaga solo.
+
+El suelo del juego sube hasta tu cama, poco a poco, y vuelve al apagarlo. También funciona con el [space drag](#space-drag). No guarda nada en SteamVR: si lo cierras, la sala queda como estaba.
+
 ## Modo simple
 
 Para jugar a Roblox o a Minecraft solo con el casco y las manos, activa **Modo simple** en **Inicio** y elige **Roblox**, **Minecraft** o **Los dos**. Está apagado hasta que lo actives.
@@ -208,7 +215,7 @@ La web está en `docs` y no hay que compilarla. Para verla, usa `python3 -m http
 
 ## Conviene saber
 
-- Un programa aparte lee los botones y hace vibrar los mandos. También mira qué juego está abierto, para el modo simple. Si apagas las piernas con las manos, el space drag y el modo simple, ni siquiera se abre.
+- Un programa aparte lee los botones y hace vibrar los mandos. También mira qué juego está abierto, para el modo simple. Si apagas las piernas con las manos, el space drag, el modo cama y el modo simple, ni siquiera se abre.
 - Para dejar quieta una mano, el driver cambia dentro de SteamVR la posición que da el programa de tus mandos. Si no puede, la pierna se mueve igual y `log.txt` lo dice.
 - Funciona con cualquier visor y mandos que usen SteamVR, y se adapta al cambiarlos. Si los tuyos no se conocen, las manos pueden quedar a un par de centímetros, y `log.txt` lleva una línea con lo que hace falta para añadirlos.
 - Si las manos no coinciden con las tuyas, hay un ajuste para el agarre, `advanced.grip`.

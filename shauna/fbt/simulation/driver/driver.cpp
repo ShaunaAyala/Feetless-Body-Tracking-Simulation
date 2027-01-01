@@ -576,7 +576,7 @@ void provider::run(std::stop_token stop)
 			        .tracked = out.has_value(),
 			        .posture = out ? out->posture : body_posture::automatic,
 			        .height = body->height(),
-			        .floor = current.enabled ? std::optional(body->floor() - up) : std::nullopt,
+			        .floor = current.enabled ? std::optional(body->real_floor() - up) : std::nullopt,
 			        .calibrating = body->calibrating(),
 			        .calibrations = body->calibrations(),
 			        .headset = known.headset ? headset_name(*known.headset, current.headset) : std::string(),

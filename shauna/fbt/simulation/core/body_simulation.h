@@ -88,6 +88,10 @@ public:
 	{
 		return floor_;
 	}
+	float real_floor() const
+	{
+		return finder.floor();
+	}
 	float height() const
 	{
 		return solver.height();
@@ -144,6 +148,7 @@ private:
 
 	float known_height() const;
 	void set_floor(float);
+	void move_floor();
 	void calibrate(float eyes, int64_t now);
 	void watch_tpose(const input &);
 	void watch_feet(input &);

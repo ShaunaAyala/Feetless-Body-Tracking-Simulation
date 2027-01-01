@@ -540,6 +540,175 @@ public:
 	}
 };
 
+int test_bed(const pose & standing)
+{
+	auto read = [](const char * name) {
+		std::stringstream text;
+		text << std::ifstream(directory / name).rdbuf();
+		return text.str();
+	};
+	auto raised = [&] {
+		std::vector<float> res;
+		std::istringstream lines(read("room.txt"));
+		for (std::string line; std::getline(lines, line) and not lines.eof();)
+			res.push_back(std::stof(line));
+		return res;
+	};
+	auto is_at = [&](float height) {
+		const auto all = raised();
+		return not all.empty() and std::abs(all.back() - height) < 1e-3f;
+	};
+	auto smooth = [&] {
+		const auto all = raised();
+		float before = 0, most = 0;
+		for (float i: all)
+			most = std::max(most, std::abs(i - std::exchange(before, i)));
+		return most;
+	};
+	auto press = [](const char * left, const char * right = "") { CHECK(platform::replace_file(directory / "press.txt", std::string(left) + "\n" + right + "\n", false)); };
+	auto place = [&](const pose & head) {
+		std::lock_guard lock(host.mutex);
+		const auto before = *host.devices[0].current;
+		host.devices[0].current = raw(head);
+		for (int i: {1, 3})
+		{
+			auto & hand = *host.devices[i].current;
+			hand.position = raw(head).position + head.orientation * before.orientation.inverse() * (hand.position - before.position);
+			hand.orientation = head.orientation * before.orientation.inverse() * hand.orientation;
+		}
+	};
+
+	wait(12s, [&] { return read("log-space-drag.txt").find("listos") != std::string::npos and tracked("shauna_fbt_simulation_waist"); });
+	wait(2500ms);
+	const auto connection = nlohmann::json::parse(read("connection.json"));
+	const std::string key = connection["key"], url = connection["url"];
+	const int port = std::stoi(url.substr(url.rfind(':') + 1));
+	auto now = [&] { return nlohmann::json::parse(ask(port, key, "GET", "/v1/state").body); };
+	auto change = [&](const char * patch) { CHECK(ask(port, key, "PATCH", "/v1/settings", patch).status == 200); };
+	const float hip = position("shauna_fbt_simulation_waist").y();
+	const float floor = now()["floor_cm"];
+	CHECK(raised().empty() and std::abs(floor + origin * 100) < 1);
+
+	change(R"({"bed": {"height_cm": 50}})");
+	const pose lying{{0.4, 0.65, -0.3}, standing.orientation * Eigen::Quaternionf(Eigen::AngleAxisf(1.4, Eigen::Vector3f::UnitX()))};
+	place(lying);
+	wait(4s);
+	CHECK(raised().empty());
+
+	change(R"({"bed": {"enabled": true}})");
+	wait(5s, [&] { return is_at(0.5f); });
+	CHECK(is_at(0.5f));
+	std::printf("El suelo sube en %zu pasos, de %.1f cm como mucho\n", raised().size(), smooth() * 100);
+	CHECK(raised().size() > 8 and smooth() < 0.15f);
+	wait(3s);
+	CHECK(now()["posture"] == "lying_back" and now()["floor_cm"] == floor);
+	for (const char * part: {"waist", "chest", "left_foot", "right_foot"})
+	{
+		const float height = position(std::string("shauna_fbt_simulation_") + part).y() + origin - 0.5f;
+		std::printf("%s: a %.0f cm de la cama\n", part, height * 100);
+		CHECK(height > -0.02f and height < 0.3f);
+	}
+	const auto steps = raised().size();
+	wait(2s);
+	CHECK(is_at(0.5f) and raised().size() == steps);
+
+	auto legs_follow = [&](const char * where) {
+		for (const bool right: {false, true})
+		{
+			const std::string side = right ? "right" : "left";
+			const auto foot = [&] { return position("shauna_fbt_simulation_" + side + "_foot"); };
+			const auto knee = [&] { return position("shauna_fbt_simulation_" + side + "_knee"); };
+			const auto foot_before = foot(), knee_before = knee();
+			press(right ? "" : "TS", right ? "TS" : "");
+			wait(3s, [&] { return now()["legs_by_hand"][side] == true; });
+			CHECK(now()["legs_by_hand"][side] == true);
+			press("");
+			wait(300ms);
+			for (int i = 0; i < 30; ++i)
+			{
+				{
+					std::lock_guard lock(host.mutex);
+					host.devices[right ? 3 : 1].current->position.y() += 0.01f;
+				}
+				wait(15ms);
+			}
+			wait(600ms);
+			const float moved = (foot() - foot_before).norm(), up = knee().y() - knee_before.y();
+			std::printf("%s, %s: el pie se mueve %.0f cm y la rodilla sube %.0f cm\n", where, side.c_str(), moved * 100, up * 100);
+			CHECK(moved > 0.1f and up > 0.1f);
+			{
+				std::lock_guard lock(host.mutex);
+				host.devices[right ? 3 : 1].current->position.y() -= 0.3f;
+			}
+			press(right ? "" : "TS", right ? "TS" : "");
+			wait(3s, [&] { return now()["legs_by_hand"][side] == false; });
+			CHECK(now()["legs_by_hand"][side] == false);
+			press("");
+			wait(1500ms);
+		}
+	};
+	legs_follow("en la cama");
+
+	press("M");
+	wait(300ms);
+	change(R"({"bed": {"height_cm": 80}})");
+	wait(5s, [&] { return is_at(0.8f); });
+	CHECK(is_at(0.8f));
+	press("");
+
+	change(R"({"bed": {"enabled": false}})");
+	wait(5s, [&] { return is_at(0); });
+	CHECK(is_at(0) and smooth() < 0.15f);
+	place(standing);
+	wait(4s);
+	CHECK(std::abs(position("shauna_fbt_simulation_waist").y() - hip) < 0.05f);
+	CHECK(now()["floor_cm"] == floor);
+	legs_follow("de pie");
+	const auto log = read("log-space-drag.txt");
+	CHECK(log.find("el suelo del juego sube 50 cm") != std::string::npos and log.find("el suelo del juego sube 80 cm") != std::string::npos and log.find("Modo cama apagado") != std::string::npos);
+
+	change(R"({"legs_by_hand": false, "bed": {"enabled": true, "height_cm": 80}, "space_drag": {"enabled": true, "vertical": true}})");
+	auto arrives = [&](float height) {
+		wait(5s, [&] { return is_at(height); });
+		if (not is_at(height))
+			std::printf("El suelo está a %.3f m, y no a %.3f m\n", raised().empty() ? 0 : raised().back(), height);
+		return is_at(height);
+	};
+	CHECK(arrives(0.8f));
+	press("", "S");
+	wait(300ms);
+	press("", "SU");
+	CHECK(arrives(1.1f));
+	press("");
+	wait(500ms);
+	CHECK(is_at(1.1f));
+	change(R"({"bed": {"height_cm": 60}})");
+	CHECK(arrives(0.9f));
+	press("S");
+	CHECK(arrives(0.6f));
+	press("");
+	wait(300ms);
+	press("", "S");
+	wait(300ms);
+	press("", "SU");
+	CHECK(arrives(0.9f));
+	press("");
+	wait(300ms);
+	change(R"({"bed": {"enabled": false}})");
+	CHECK(arrives(0.3f));
+	change(R"({"bed": {"enabled": true}})");
+	CHECK(arrives(0.9f));
+	change(R"({"space_drag": {"enabled": false}})");
+	CHECK(arrives(0.6f));
+	change(R"({"enabled": false})");
+	CHECK(arrives(0));
+
+	provider->Cleanup();
+	std::error_code ec;
+	fs::remove_all(directory, ec);
+	return finish();
+}
+
 int test_simple_mode()
 {
 	std::atomic<bool> working = true;
@@ -1269,8 +1438,10 @@ int main(int argc, char ** argv)
 
 	const std::string_view only = argc > 2 ? argv[2] : "";
 	write_settings(only == "space_drag" ? R"(, "legs_by_hand": false)" : "");
-	if (only == "legs" or only == "simple")
+	if (only == "legs" or only == "simple" or only == "bed")
 		std::ofstream(directory / "press.txt") << "\n\n";
+	if (only == "bed")
+		std::ofstream(directory / "bed.txt") << "\n";
 	if (only.empty())
 		std::ofstream(directory / "still-hands.txt") << SHAUNA_FBT_SIMULATION_VERSION << "\n";
 	CHECK(provider->Init(&host) == vr::VRInitError_None);
@@ -1325,6 +1496,8 @@ int main(int argc, char ** argv)
 		return test_legs();
 	if (only == "simple")
 		return test_simple_mode();
+	if (only == "bed")
+		return test_bed(head);
 	if (argc > 2 and std::string_view(argv[2]) == "menu")
 		return test_menu();
 	if (argc > 2 and std::string_view(argv[2]) == "calibration")

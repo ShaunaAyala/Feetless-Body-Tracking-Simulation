@@ -33,8 +33,12 @@ std::string name_of(body_posture posture)
 	return std::string(magic_enum::enum_name(posture));
 }
 
-std::string picture_of(painter & paint, body_posture posture, const std::string & title)
+constexpr std::string_view discord_invite = "discord.gg/exqpxj7ZhU";
+
+std::string picture_of(painter & paint, body_posture posture, const std::string & title, bool bed = false)
 {
+	bed = bed and (posture == body_posture::lying_back or posture == body_posture::lying_front or posture == body_posture::lying_side);
+	const std::string end = bed ? "-bed.png" : ".png";
 	if (posture == body_posture::standing or posture == body_posture::automatic)
 		return "poses/standing.png";
 	std::string slug;
@@ -45,10 +49,10 @@ std::string picture_of(painter & paint, body_posture posture, const std::string 
 		else if (slug.empty() or slug.back() != '-')
 			slug += '-';
 	}
-	const auto own = "poses/" + name_of(posture) + "-" + slug + ".png";
+	const auto own = "poses/" + name_of(posture) + "-" + slug + end;
 	if (title.starts_with("SP - ") and paint.find(own).id != ImTextureID_Invalid)
 		return own;
-	return "poses/" + name_of(posture) + (posture == body_posture::all_fours ? "-puppy.png" : "-classic.png");
+	return "poses/" + name_of(posture) + (posture == body_posture::all_fours ? "-puppy" : "-classic") + end;
 }
 
 std::string first_letter(std::string text)
@@ -92,7 +96,7 @@ void panel::left(const snapshot & now, double time)
 		posture = chosen_posture;
 	if (const auto it = now.poses.find(posture); it != now.poses.end())
 		title = it->second.chosen;
-	w.picture(picture_of(paint, posture, title), 0, 74, left_width, 300, on and not (live and now.status.simple) ? 1.f : .4f);
+	w.picture(picture_of(paint, posture, title, live and now.current.bed_raise() > 0), 0, 74, left_width, 300, on and not (live and now.status.simple) ? 1.f : .4f);
 
 	std::string big, small;
 	if (current == poses)
@@ -125,6 +129,8 @@ void panel::left(const snapshot & now, double time)
 		big = first_letter(posture_name(posture));
 		if (now.status.legs)
 			small = text(now.status.legs == 3 ? "menu.moving_legs" : now.status.legs == 1 ? "menu.moving_left" : "menu.moving_right");
+		else if (now.current.bed_raise() > 0)
+			small = format_text("menu.bed.now", number("%.0f", now.current.bed_raise() * 100));
 		else
 			small = now.current.user_height > 0 ? format_text("menu.height_now", number("%.2f", now.status.height)) : text("menu.no_height");
 	}
@@ -135,14 +141,25 @@ void panel::left(const snapshot & now, double time)
 	w.write(30, 382 + big_height + 4, room, small, 15, colors::soft, false, one_line ? .5f : 0);
 	device(w, now);
 
-	const float button_y = height - 72;
+	constexpr float square = 48;
+	const float button_y = height - 72, beside_discord = room - square - 10;
+	if (w.discord("discord", 30 + room - square, button_y, square))
+	{
+		if (act.open_page)
+			act.open_page("https://" + std::string(discord_invite));
+		else
+		{
+			note = format_text("menu.discord.where", discord_invite);
+			message_until = time + 10;
+		}
+	}
 	const float donate_width = std::ceil(w.measure(text("menu.donate"), 17, true)) + 54;
 	auto below = [&](const char * id, const std::string & label, look style, bool enabled) {
-		const float beside = room - donate_width - 10;
+		const float beside = beside_discord - donate_width - 10;
 		const bool fits = w.measure(label, 16, true) + 20 <= beside;
 		if (fits and w.heart("donate", 30 + beside + 10, button_y, donate_width, 48, text("menu.donate")))
 			donating = true;
-		return w.button(id, 30, button_y, fits ? beside : room, 48, label, style, enabled);
+		return w.button(id, 30, button_y, fits ? beside : beside_discord, 48, label, style, enabled);
 	};
 	if (countdown > 0)
 	{
@@ -241,9 +258,25 @@ float panel::home_page(widgets & w, const snapshot & now)
 			act.change(json{{"trackers", {{i.key, value}}}}.dump());
 	}
 
+	const auto & bed = now.current.bed;
+	bool value = bed.enabled, changed = false;
+	y += w.toggle("bed", margin, y, inside, text("menu.bed"), text("menu.bed.about"), value, changed, "icons/bed.png");
+	if (changed)
+		act.change(json{{"bed", {{"enabled", value}}}}.dump());
+	if (bed.enabled)
+	{
+		float tall = std::round(bed.height * 100);
+		bool other = false;
+		y += w.slider("bed_height", margin, y, inside, text("menu.bed.height"), text("menu.bed.height.about"), format_text("menu.bed.cm", number("%.0f", tall)), tall, 5, 150, 1, other) - 4;
+		if (other)
+			act.change(json{{"bed", {{"height_cm", tall}}}}.dump());
+	}
+	w.rule(margin, y, inside);
+
 	const auto & simple = now.current.simple_mode;
-	bool value = simple.enabled, changed = false;
-	y += 6;
+	value = simple.enabled;
+	changed = false;
+	y += 1;
 	y += w.toggle("simple_mode", margin, y, inside, text("menu.simple"), text("menu.simple.about"), value, changed) + 4;
 	if (changed)
 		act.change(json{{"simple_mode", {{"enabled", value}}}}.dump());
@@ -739,6 +772,7 @@ void panel::draw(const snapshot & now, const update_state & update, double time)
 	{
 		messages = now.messages;
 		message_until = time + 6;
+		note.clear();
 	}
 	const bool banner = update.step != update_state::none and not update_hidden;
 	const float bottom = banner ? 76 : 0;
@@ -813,18 +847,18 @@ void panel::draw(const snapshot & now, const update_state & update, double time)
 		const float tall = w.text_height(line, 15, true, room);
 		w.write(margin, update.step == update_state::downloading ? y + 18 : y + (bottom - tall) / 2, room, line, 15, colors::ink, true);
 	}
-	if (time < message_until and not now.message.empty())
+	if (const auto & said = note.empty() ? now.message : note; time < message_until and not said.empty())
 	{
 		ImGui::SetNextWindowPos({left_width * s, 0});
 		ImGui::SetNextWindowSize({(width - left_width) * s, height * s});
 		ImGui::Begin("message", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
 		widgets m(paint);
 		const float room = inside - 40;
-		const float w_text = std::min(room, std::ceil(m.measure(now.message, 15, true)) + 1);
-		const float tall = m.text_height(now.message, 15, true, w_text);
+		const float w_text = std::min(room, std::ceil(m.measure(said, 15, true)) + 1);
+		const float tall = m.text_height(said, 15, true, w_text);
 		const float x = (width - left_width - w_text - 40) / 2, y = height - bottom - tall - 24 - 18;
-		m.box(x, y, w_text + 40, tall + 24, now.failed ? colors::bad : colors::ink, 10);
-		m.write(x + 20, y + 12, w_text, now.message, 15, colors::paper, true);
+		m.box(x, y, w_text + 40, tall + 24, note.empty() and now.failed ? colors::bad : colors::ink, 10);
+		m.write(x + 20, y + 12, w_text, said, 15, colors::paper, true);
 		ImGui::End();
 	}
 	ImGui::End();

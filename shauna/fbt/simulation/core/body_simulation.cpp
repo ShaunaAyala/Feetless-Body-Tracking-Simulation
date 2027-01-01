@@ -71,6 +71,7 @@ void body_simulation::apply(const settings & next)
 	}
 	else if (not next.floor and previous.floor)
 		finder.forget();
+	move_floor();
 
 	if (next.record != recorder.active())
 		record(next.record);
@@ -220,8 +221,13 @@ float body_simulation::known_height() const
 
 void body_simulation::set_floor(float height)
 {
-	height = std::clamp(height, -5.f, 5.f);
-	finder.set(height);
+	finder.set(std::clamp(height, -5.f, 5.f));
+	move_floor();
+}
+
+void body_simulation::move_floor()
+{
+	const float height = finder.floor() + current.bed_raise();
 	if (height == floor_)
 		return;
 	solver.move_floor(height - floor_);
@@ -232,7 +238,7 @@ void body_simulation::calibrate(float eyes, int64_t now)
 {
 	++calibrations_;
 	const float height = known_height();
-	const float before = floor_;
+	const float before = finder.floor();
 	const auto outcome = finder.calibrate(eyes, height, now);
 	const float after = finder.floor();
 	solver.leave_seat();
@@ -241,12 +247,12 @@ void body_simulation::calibrate(float eyes, int64_t now)
 		case floor_finder::outcome::kept:
 			solver.reset_pushes();
 			set_floor(after);
-			log_info("floor.kept", floor_);
+			log_info("floor.kept", after);
 			break;
 		case floor_finder::outcome::moved:
 			set_floor(after);
 			solver.calibrate(eyes - after);
-			log_info("floor.calibrated", eyes, height, before, floor_);
+			log_info("floor.calibrated", eyes, height, before, after);
 			break;
 		case floor_finder::outcome::unknown_height:
 			solver.calibrate(eyes - before);
@@ -317,11 +323,11 @@ void body_simulation::watch_floor(int64_t now)
 	const auto & q = head->orientation;
 	const float forward = -2 * (q.y() * q.z() - q.w() * q.x());
 	const float right = 2 * (q.x() * q.y() + q.w() * q.z());
-	const float before = floor_;
+	const float before = finder.floor();
 	if (const auto found = finder.watch(head->position.y(), forward, right, known_height(), now))
 	{
 		set_floor(*found);
-		log_info("floor.impossible", head->position.y() - before, before, floor_);
+		log_info("floor.impossible", head->position.y() - before, before, *found);
 	}
 }
 

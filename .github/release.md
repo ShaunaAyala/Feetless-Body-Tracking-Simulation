@@ -11,9 +11,10 @@ Full body trackers for SteamVR, simulated from your headset and controllers.
 
 ## New
 
-- Simple mode: only the headset and the hands in Roblox, Minecraft or both.
-- The legs follow your hands from the start, with trigger + stick, and the hands of your avatar stay still meanwhile.
-- Settings are no longer lost when they are changed.
+- **Bed mode:** lie in your bed while your avatar lies on the floor of the game. Turn it on in **Home** and set the height of your bed.
+- **Discord:** a button in the menu takes you to [our server](https://discord.gg/exqpxj7ZhU).
+- **Legs:** moving them with trigger + stick is on again if an old version left it off. If you had turned it off yourself, turn it off once more in **Controllers**.
+- **Space drag:** with toggle, it no longer misses a press right after you lift a leg.
 
 ## If your antivirus warns you
 
@@ -32,7 +33,12 @@ If it is different, do not open it.
 
 **Windows:** cierra SteamVR, abre `FBT-Simulation-Setup.exe` y pulsa **Instalar**. **Linux:** cierra SteamVR y descomprime `shauna_fbt_simulation-linux.zip` en `~/.local/share/Steam/steamapps/common/SteamVR/drivers`.
 
-**Novedades:** modo simple, con solo casco y manos en Roblox, Minecraft o los dos; las piernas siguen tus manos desde el principio, con gatillo + stick, y las manos del avatar se quedan quietas; los ajustes ya no se pierden.
+**Novedades:**
+
+- **Modo cama:** acuéstate en tu cama y tu avatar queda acostado en el suelo del juego. Actívalo en **Inicio** y pon la altura de tu cama.
+- **Discord:** un botón del menú te lleva a [nuestro servidor](https://discord.gg/exqpxj7ZhU).
+- **Piernas:** moverlas con gatillo + stick se vuelve a encender si una versión anterior lo dejó apagado. Si lo habías apagado tú, apágalo otra vez en **Mandos**.
+- **Space drag:** con «Alternar», ya no se pierde una pulsación justo después de levantar una pierna.
 
 **Si tu antivirus avisa:** el instalador es nuevo y no está firmado. El `!ml` de `Wacatac.B!ml` significa que lo supone un modelo de aprendizaje automático, no que coincida con un virus conocido. Compara el SHA-256 de tu archivo con el de abajo y, si es distinto, no lo abras.
 

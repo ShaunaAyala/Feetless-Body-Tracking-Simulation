@@ -200,7 +200,7 @@ void draw_pages()
 	s.save("11-controllers");
 	s.menu.show(panel::home);
 	s.frames(5);
-	s.click(300, 630);
+	s.click(234, 630);
 	s.save("18-donate");
 	s.now.current.language = "es";
 	s.click(681, 428);
@@ -217,7 +217,9 @@ void draw_pages()
 	inside_steamvr.now.current.enabled = false;
 	inside_steamvr.frames(20);
 	inside_steamvr.save("10-apagado-en-steamvr");
-	inside_steamvr.click(300, 630);
+	inside_steamvr.click(316, 630);
+	inside_steamvr.save("20-discord-en-steamvr");
+	inside_steamvr.click(234, 630);
 	inside_steamvr.save("19-donar-en-steamvr");
 }
 
@@ -243,6 +245,13 @@ void draw_help()
 		s.now.status.simple = s.now.current.simple_mode.enabled = false;
 		s.now.current.enabled = false;
 		save(panel::home, "off");
+		s.now.current.enabled = true;
+		s.now.current.bed = {.enabled = true, .height = 0.5};
+		save(panel::home, "bed");
+		s.now.status.posture = body_posture::lying_back;
+		save(panel::home, "bed-lying");
+		s.now.status.posture = body_posture::standing;
+		s.now.current.bed = {};
 		s.now.current.enabled = true;
 		save(panel::poses, "poses");
 		save(panel::body, "body");
@@ -271,14 +280,39 @@ void press_buttons()
 
 		s.menu.show(panel::home);
 		s.frames(5);
-		s.click(904, 498);
+		const auto before = s.at(660, 645);
+		s.click(316, 630);
+		if (scale == 1)
+			CHECK((s.opened == std::vector<std::string>{"https://discord.gg/exqpxj7ZhU"} and s.at(660, 645) == before));
+		else
+		{
+			CHECK(s.opened.empty() and s.at(560, 645) != before);
+			s.frames(60 * 11);
+			CHECK(s.at(560, 645) == before);
+		}
+		CHECK(s.changes.empty() and s.calibrations == 0);
+		s.opened.clear();
+
+		s.menu.show(panel::home);
+		s.frames(5);
+		s.click(904, 495);
+		CHECK((s.changes == std::vector{json{{"bed", {{"enabled", true}}}}} and s.now.current.bed_raise() == 0.5f));
+		s.click(400 + 530 * 75 / 145, 576);
+		CHECK(s.changes.size() > 1 and s.changes.back().contains("bed") and std::abs(s.now.current.bed.height - 0.8f) < 0.015f);
+		s.click(904, 495);
+		CHECK(s.now.current.bed_raise() == 0 and std::abs(s.now.current.bed.height - 0.8f) < 0.015f);
+		s.changes.clear();
+
+		s.menu.show(panel::home);
+		s.frames(5);
+		s.click(904, 549);
 		CHECK((s.changes == std::vector{json{{"simple_mode", {{"enabled", true}}}}} and s.now.current.simple_mode.enabled));
-		s.click(440, 548);
+		s.click(440, 599);
 		CHECK((s.changes.size() == 2 and s.changes.back() == json{{"simple_mode", {{"games", "roblox"}}}}));
-		s.click(904, 498);
+		s.click(904, 549);
 		CHECK(not s.now.current.simple_mode.enabled and s.now.current.simple_mode.games == simple_games::roblox);
 		s.changes.clear();
-		s.click(440, 548);
+		s.click(440, 599);
 		CHECK(s.changes.empty());
 
 		for (auto page: {panel::home, panel::body})
@@ -308,7 +342,7 @@ void press_buttons()
 		CHECK(not(s.now.current.trackers & settings::hip) and s.now.current.trackers & settings::feet);
 		s.changes.clear();
 
-		s.click(180, 630);
+		s.click(100, 630);
 		CHECK(s.calibrations == 0);
 		s.frames(60 * 3);
 		CHECK(s.calibrations == 1);
@@ -389,7 +423,7 @@ void press_buttons()
 		{
 			s.menu.show(page);
 			s.frames(5);
-			s.click(300, 630);
+			s.click(234, 630);
 			s.copied.clear();
 			s.opened.clear();
 			for (float y: {249.f, 339.f, 428.f, 518.f})
@@ -418,7 +452,7 @@ void press_buttons()
 		s.now.current.user_height = 0;
 		s.menu.show(panel::home);
 		s.frames(5);
-		s.click(180, 630);
+		s.click(100, 630);
 		CHECK(s.calibrations == 1);
 		s.save("8-estatura");
 

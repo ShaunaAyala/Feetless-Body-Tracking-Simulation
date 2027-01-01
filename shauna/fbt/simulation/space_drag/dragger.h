@@ -38,6 +38,14 @@ class dragger
 	uint64_t universe = 0;
 	bool dragged = false;
 
+	struct
+	{
+		float from = 0, to = 0, now = 0;
+		int64_t start = 0;
+	} bed;
+	int64_t bed_wait = 0;
+	int64_t bed_moved = -1;
+
 	uint8_t told = 0;
 	uint8_t asked = 0;
 	int64_t next_tell = 0;
@@ -51,6 +59,9 @@ class dragger
 	int64_t next_game = 0, next_game_tell = 0;
 
 	void start_over();
+	bool know_room();
+	void place_room();
+	void move_bed(const settings &, int64_t now);
 	uint64_t current_universe();
 	void read(int side);
 	void look_for_game(const settings &, int64_t now);

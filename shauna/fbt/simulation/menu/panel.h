@@ -75,6 +75,7 @@ private:
 	bool update_hidden = false;
 	int chosen_action = 0;
 	bool donating = false;
+	std::string note;
 	std::string copied;
 	double copied_until = 0;
 	float donations_height = 560;

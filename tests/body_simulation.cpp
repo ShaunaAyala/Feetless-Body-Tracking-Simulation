@@ -111,6 +111,17 @@ void test_floor(const fs::path & directory)
 	CHECK(on_floor->joints[body_solver::left_foot].position.y() < 0.2);
 	CHECK(on_floor->joints[body_solver::hip].position.y() > 0.7);
 
+	s.bed = {.enabled = true, .height = 0.5};
+	b.apply(s);
+	CHECK(std::abs(b.floor() + 1) < 1e-5 and b.real_floor() == -1.5f);
+	for (int i = 300; i < 600; ++i)
+		below = b.update(someone(start + i * step, -1));
+	for (int i = 0; i < body_solver::joint_count; ++i)
+		CHECK(same(below->joints[i], on_floor->joints[i], -1, 0.02f));
+	s.bed.enabled = false;
+	b.apply(s);
+	CHECK(b.floor() == -1.5f and b.real_floor() == -1.5f);
+
 	body_simulation c(directory, {});
 	c.apply(with_height());
 	int64_t time = start;

@@ -132,6 +132,12 @@ void test_values()
 	CHECK(s.language == "en");
 	CHECK((s.space_drag == settings::drag{.enabled = true, .speed = 5, .vertical = false}));
 	CHECK(not settings{}.wants_space_drag());
+	CHECK(settings{}.bed_raise() == 0 and settings{}.bed.height == 0.5f);
+	CHECK(settings::parse(R"({"bed": {"height_cm": 70}})").bed_raise() == 0);
+	CHECK(std::abs(settings::parse(R"({"bed": {"enabled": true, "height_cm": 70}})").bed_raise() - 0.7f) < 1e-5);
+	CHECK(settings::parse(R"({"bed": {"enabled": true, "height_cm": 900}})").bed_raise() == 1.5f);
+	CHECK(settings::parse(R"({"enabled": false, "bed": {"enabled": true}})").bed_raise() == 0);
+	CHECK(settings::parse(R"({"legs_by_hand": false, "bed": {"enabled": true}})").wants_buttons() and not settings::parse(R"({"legs_by_hand": false})").wants_buttons());
 	CHECK(settings::parse(R"({"space_drag": {"enabled": true}})").wants_space_drag());
 	CHECK(not settings::parse(R"({"enabled": false, "space_drag": {"enabled": true}})").wants_space_drag());
 
@@ -172,6 +178,26 @@ void test_buttons()
 	CHECK(error(R"({"buttons": {"legs": "right: grip"}})").find("legs") != std::string::npos);
 	CHECK(error(R"({"buttons": {"drag": "grip"}})").find("drag") != std::string::npos);
 	CHECK(settings{}.legs_by_hand and not settings{}.hands_with_legs and settings{}.wants_buttons() and not settings::parse(R"({"legs_by_hand": false})").wants_buttons() and not settings::parse(R"({"legs_by_hand": true, "enabled": false})").wants_buttons());
+
+	{
+		settings off;
+		off.legs_by_hand = false;
+		off.user_height = 1.7f;
+		const auto now = off.to_text();
+		CHECK(not settings::parse(now).legs_by_hand and not settings::parse(off.to_json()).legs_by_hand);
+		auto before = now;
+		before.erase(before.find("\t\"format\""), before.find('\n', before.find("\t\"format\"")) - before.find("\t\"format\"") + 1);
+		CHECK(before.find("\"format\"") == std::string::npos and settings::parse(before).legs_by_hand and settings::parse(before).user_height == 1.7f);
+
+		const auto file = fs::temp_directory_path() / "shauna-fbt-simulation-old-settings.json";
+		std::ofstream(file, std::ios::binary) << before;
+		CHECK(change_settings(file, R"({"twerk": true})").legs_by_hand);
+		CHECK(not change_settings(file, R"({"legs_by_hand": false})").legs_by_hand);
+		CHECK(not change_settings(file, R"({"twerk": false})").legs_by_hand);
+		std::ofstream(file, std::ios::binary | std::ios::trunc) << before;
+		CHECK(not change_settings(file, R"({"legs_by_hand": false})").legs_by_hand and not settings_file(file).poll()->legs_by_hand);
+		fs::remove(file);
+	}
 
 	const auto simple = settings::parse(R"({"simple_mode": {"enabled": true, "games": "roblox"}, "legs_by_hand": false})");
 	CHECK(simple.simple_mode.games == simple_games::roblox and simple.wants_buttons() and settings::parse(simple.to_json()) == simple);

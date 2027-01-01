@@ -134,6 +134,8 @@ const std::string & posture_name(body_posture p)
 	return text("posture." + std::string(magic_enum::enum_name(p)));
 }
 
+constexpr int format = 2;
+
 std::string settings::example()
 {
 	return settings{}.to_text();
@@ -155,6 +157,8 @@ std::string settings::to_text() const
 
 	comment(text("help.header"));
 	line("");
+	comment(text("help.format"));
+	line("\"format\": " + std::to_string(format) + ",");
 	line("\"enabled\": " + yes(enabled) + ",");
 	std::vector<std::string> codes;
 	for (auto i: languages())
@@ -222,6 +226,8 @@ std::string settings::to_text() const
 	comment(text("help.simple_mode"));
 	line("\"simple_mode\": { \"enabled\": " + yes(simple_mode.enabled) + ", \"games\": " + in_quotes(magic_enum::enum_name(simple_mode.games)) + " },");
 	line("");
+	comment(text("help.bed"));
+	line("\"bed\": { \"enabled\": " + yes(bed.enabled) + ", \"height_cm\": " + decimal(bed.height * 100) + " },");
 	comment(text("help.space_drag"));
 	line("\"space_drag\": { \"enabled\": " + yes(space_drag.enabled) + ", \"speed\": " + decimal(space_drag.speed * 100) + ", \"invert\": " + yes(space_drag.invert) + ", \"vertical\": " + yes(space_drag.vertical) + " },");
 	comment(text("help.buttons"));
@@ -292,6 +298,8 @@ settings settings::parse(std::string_view text)
 	read(file, "twerk", res.twerk);
 	read(file, "leg_stretch", res.leg_stretch, 100, 0, 100);
 	read(file, "legs_by_hand", res.legs_by_hand);
+	if (not file.contains("format") and file.contains("language") and file.contains("trackers") and file.contains("advanced"))
+		res.legs_by_hand = true;
 	read(file, "hands_with_legs", res.hands_with_legs);
 	std::string hand = "mixed";
 	read(file, "hand_moves", hand);
@@ -333,6 +341,9 @@ settings settings::parse(std::string_view text)
 	else
 		throw std::runtime_error(format_text("settings.expected", std::string("games"), format_text("settings.games", games)));
 
+	const auto & bed = section(file, "bed");
+	read(bed, "enabled", res.bed.enabled);
+	read(bed, "height_cm", res.bed.height, 100, 5, 150);
 	const auto & drag = section(file, "space_drag");
 	read(drag, "enabled", res.space_drag.enabled);
 	read(drag, "speed", res.space_drag.speed, 100, 10, 500);

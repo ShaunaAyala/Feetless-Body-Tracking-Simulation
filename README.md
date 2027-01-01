@@ -33,6 +33,7 @@
 - **Has a [menu](#menu)** inside SteamVR and in a window.
 - **Moves the legs with your hands,** with [the buttons that you choose](#controller-buttons).
 - **Moves the world with your hand,** if you turn on [space drag](#space-drag).
+- **Lies in your bed,** if you turn on the [bed mode](#bed-mode).
 - **Steps aside in Roblox and Minecraft,** if you turn on the [simple mode](#simple-mode).
 - **Speaks English and Spanish.**
 
@@ -150,6 +151,12 @@ To move a leg, **pull the trigger and push the stick in** on that side: the cont
 
 The game also gets those buttons. If the gesture of a hand stays locked in VRChat, choose a combination without the stick.
 
+## Bed mode
+
+To lie in your bed while your avatar lies on the floor of the game, turn on **Bed mode** in **Home** and set **Height of the bed**: from the floor to where you lie, from 5 to 150 cm. It is off until you turn it on, and it never turns on or off by itself.
+
+The floor of the game goes up to your bed, smoothly, and it goes back when you turn it off. It also works with [space drag](#space-drag). Nothing is saved in SteamVR: if you close it, the room is as it was.
+
 ## Simple mode
 
 To play Roblox or Minecraft with only the headset and the hands, turn on **Simple mode** in **Home** and choose **Roblox**, **Minecraft** or **Both**. It is off until you turn it on.
@@ -208,7 +215,7 @@ The website is in `docs` and has nothing to build. To see it, run `python3 -m ht
 
 ## Good to know
 
-- A separate program reads the buttons and makes the controllers vibrate. It also looks at which game is open, for the simple mode. If you turn off moving the legs with your hands, space drag and the simple mode, it is not even open.
+- A separate program reads the buttons and makes the controllers vibrate. It also looks at which game is open, for the simple mode. If you turn off moving the legs with your hands, space drag, the bed mode and the simple mode, it is not even open.
 - To keep a hand still, the driver changes inside SteamVR the position that the program of your controllers gives. If it cannot, the leg moves anyway and `log.txt` says so.
 - It works with any headset and controllers that use SteamVR, and adapts when you change them. If yours are not known, the hands may be a couple of centimeters off, and `log.txt` has a line with what is needed to add them.
 - If the hands do not match yours, there is a setting for the grip, `advanced.grip`.
