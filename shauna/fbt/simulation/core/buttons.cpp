@@ -78,6 +78,9 @@ buttons_status buttons_status::parse(const std::string & text)
 		        .paused = json.at("paused"),
 		        .error = json.at("error"),
 		        .legs = 0,
+		        .given = {},
+		        .pressed = {},
+		        .game = json.value("game", ""),
 		};
 		for (int side = 0; side < 2; ++side)
 		{
@@ -97,7 +100,7 @@ buttons_status buttons_status::parse(const std::string & text)
 
 std::string buttons_status::to_text() const
 {
-	nlohmann::json res{{"connected", connected}, {"paused", paused}, {"error", error}};
+	nlohmann::json res{{"connected", connected}, {"paused", paused}, {"error", error}, {"game", game}};
 	for (int side = 0; side < 2; ++side)
 	{
 		res[side == 0 ? "left" : "right"] = {

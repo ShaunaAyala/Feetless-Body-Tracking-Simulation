@@ -50,7 +50,7 @@ int run(const std::filesystem::path & data, const parent & steamvr)
 		{
 			const auto resources = driver_directory() / "space_drag";
 			say_who_it_is(*client, resources / "space_drag.vrmanifest", "shauna.fbt.simulation.space_drag");
-			dragger drag(client->get<vr::IVRSystem>(vr::IVRSystem_Version), client->get<vr::IVRInput>(vr::IVRInput_Version), client->get<vr::IVROverlay>(vr::IVROverlay_Version), client->get<vr::IVRChaperoneSetup>(vr::IVRChaperoneSetup_Version), client->get<vr::IVRDebug>(vr::IVRDebug_Version), driver, resources / "actions.json");
+			dragger drag(client->get<vr::IVRSystem>(vr::IVRSystem_Version), client->get<vr::IVRInput>(vr::IVRInput_Version), client->get<vr::IVROverlay>(vr::IVROverlay_Version), client->get<vr::IVRChaperoneSetup>(vr::IVRChaperoneSetup_Version), client->get<vr::IVRApplications>(vr::IVRApplications_Version), client->get<vr::IVRDebug>(vr::IVRDebug_Version), driver, resources / "actions.json");
 			log_info("drag.start");
 
 			platform::precise_timers timers;

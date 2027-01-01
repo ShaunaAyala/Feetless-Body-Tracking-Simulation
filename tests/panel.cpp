@@ -236,6 +236,11 @@ void draw_help()
 		};
 		s.now.poses[body_posture::chair] = {{"SP - Classic", "SP - Cute", "SP - Lady", "SP - Relax"}, "SP - Lady"};
 		save(panel::home, "home");
+		s.now.current.simple_mode.enabled = true;
+		save(panel::home, "simple");
+		s.now.status.simple = true;
+		save(panel::home, "simple-now");
+		s.now.status.simple = s.now.current.simple_mode.enabled = false;
 		s.now.current.enabled = false;
 		save(panel::home, "off");
 		s.now.current.enabled = true;
@@ -263,6 +268,18 @@ void press_buttons()
 	{
 		screen s(scale, scale == 1);
 		s.frames(5);
+
+		s.menu.show(panel::home);
+		s.frames(5);
+		s.click(904, 498);
+		CHECK((s.changes == std::vector{json{{"simple_mode", {{"enabled", true}}}}} and s.now.current.simple_mode.enabled));
+		s.click(440, 548);
+		CHECK((s.changes.size() == 2 and s.changes.back() == json{{"simple_mode", {{"games", "roblox"}}}}));
+		s.click(904, 498);
+		CHECK(not s.now.current.simple_mode.enabled and s.now.current.simple_mode.games == simple_games::roblox);
+		s.changes.clear();
+		s.click(440, 548);
+		CHECK(s.changes.empty());
 
 		for (auto page: {panel::home, panel::body})
 		{

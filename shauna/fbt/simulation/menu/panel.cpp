@@ -92,7 +92,7 @@ void panel::left(const snapshot & now, double time)
 		posture = chosen_posture;
 	if (const auto it = now.poses.find(posture); it != now.poses.end())
 		title = it->second.chosen;
-	w.picture(picture_of(paint, posture, title), 0, 74, left_width, 300, on ? 1.f : .4f);
+	w.picture(picture_of(paint, posture, title), 0, 74, left_width, 300, on and not (live and now.status.simple) ? 1.f : .4f);
 
 	std::string big, small;
 	if (current == poses)
@@ -114,6 +114,11 @@ void panel::left(const snapshot & now, double time)
 	{
 		big = text("connection.no_headset");
 		small = text("menu.no_headset.about");
+	}
+	else if (now.status.simple)
+	{
+		big = text("menu.simple");
+		small = text("menu.simple.now");
 	}
 	else
 	{
@@ -234,6 +239,21 @@ float panel::home_page(widgets & w, const snapshot & now)
 		y += 1;
 		if (changed)
 			act.change(json{{"trackers", {{i.key, value}}}}.dump());
+	}
+
+	const auto & simple = now.current.simple_mode;
+	bool value = simple.enabled, changed = false;
+	y += 6;
+	y += w.toggle("simple_mode", margin, y, inside, text("menu.simple"), text("menu.simple.about"), value, changed) + 4;
+	if (changed)
+		act.change(json{{"simple_mode", {{"enabled", value}}}}.dump());
+	if (simple.enabled)
+	{
+		int games = int(simple.games);
+		bool other = false;
+		y += w.choices("simple_games", margin, y, inside, {"Roblox", "Minecraft", text("menu.simple.both")}, games, other);
+		if (other)
+			act.change(json{{"simple_mode", {{"games", magic_enum::enum_name(simple_games(games))}}}}.dump());
 	}
 	return y;
 }

@@ -31,6 +31,7 @@
 - **Tiene un [menú](#menú)** dentro de SteamVR y en una ventana.
 - **Mueve las piernas con las manos,** con [los botones que elijas](#botones-de-los-mandos).
 - **Mueve el mundo con la mano,** si activas el [space drag](#space-drag).
+- **Se aparta en Roblox y Minecraft,** si activas el [modo simple](#modo-simple).
 - **Habla español e inglés.**
 
 No puede ver tus piernas: lo que ves en el juego no siempre coincidirá con tu cuerpo real.
@@ -103,6 +104,7 @@ Los que es más probable que cambies:
 | `calibration_sound` | Dos clics al terminar de calibrar |
 | `legs_by_hand` | Mover las piernas con las manos. Encendido por defecto |
 | `hands_with_legs` | Las manos de tu avatar también se mueven mientras tanto. Apagado por defecto: se quedan quietas |
+| `simple_mode` | Solo casco y manos en Roblox, Minecraft o los dos. Apagado por defecto |
 | `space_drag` | Mover el mundo con la mano. Apagado por defecto |
 | `buttons` | Los botones de los mandos para las dos cosas |
 | `prediction_ms` | Cuánto se adelanta el cuerpo, para no llegar tarde |
@@ -146,6 +148,14 @@ En **Mandos** se eligen otros botones, tocándolos en el dibujo o debajo. Se pue
 
 El juego también recibe esos botones. Si el gesto de una mano se queda bloqueado en VRChat, elige una combinación sin el stick.
 
+## Modo simple
+
+Para jugar a Roblox o a Minecraft solo con el casco y las manos, activa **Modo simple** en **Inicio** y elige **Roblox**, **Minecraft** o **Los dos**. Está apagado hasta que lo actives.
+
+Mientras uno de esos juegos está abierto en SteamVR, todos los trackers se desconectan, y los botones de las piernas y del space drag son solo del juego. Al salir, o al quitar el modo simple, vuelven solos. En VRChat y en los demás juegos no cambia nada.
+
+Los juegos se reconocen por su programa. El de Minecraft es Java, así que otro juego de VR hecho con Java cuenta como Minecraft.
+
 ## Space drag
 
 Está apagado hasta que lo actives en el menú, en **Mandos → Mover el mundo**. Entonces:
@@ -169,7 +179,7 @@ Añade `Authorization: Bearer <key>` a cada petición. El puerto y la clave camb
 
 | Petición | Qué hace |
 |---|---|
-| `GET state` | Postura, estatura, suelo, visor, mandos, sus botones y qué piernas siguen una mano. `calibrations` sube cada vez que calibra |
+| `GET state` | Postura, estatura, suelo, visor, mandos, sus botones, qué piernas siguen una mano y si el modo simple está actuando. `calibrations` sube cada vez que calibra |
 | `GET settings` | Los ajustes, con los nombres de `settings.json` |
 | `PATCH settings` | Cambia solo lo que envíes, como `{"height_cm": 165}`. Se guarda en `settings.json` |
 | `GET poses` | Los nombres de las poses de cada postura y la elegida |
@@ -196,7 +206,7 @@ La web está en `docs` y no hay que compilarla. Para verla, usa `python3 -m http
 
 ## Conviene saber
 
-- Un programa aparte lee los botones y hace vibrar los mandos. Si apagas las piernas con las manos y el space drag, ni siquiera se abre.
+- Un programa aparte lee los botones y hace vibrar los mandos. También mira qué juego está abierto, para el modo simple. Si apagas las piernas con las manos, el space drag y el modo simple, ni siquiera se abre.
 - Para dejar quieta una mano, el driver cambia dentro de SteamVR la posición que da el programa de tus mandos. Si no puede, la pierna se mueve igual y `log.txt` lo dice.
 - Funciona con cualquier visor y mandos que usen SteamVR, y se adapta al cambiarlos. Si los tuyos no se conocen, las manos pueden quedar a un par de centímetros, y `log.txt` lleva una línea con lo que hace falta para añadirlos.
 - Si las manos no coinciden con las tuyas, hay un ajuste para el agarre, `advanced.grip`.

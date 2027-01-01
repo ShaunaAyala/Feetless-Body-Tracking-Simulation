@@ -1,6 +1,7 @@
 #include "shauna/fbt/simulation/space_drag/dragger.h"
 
 #include "shauna/fbt/simulation/core/log.h"
+#include "shauna/fbt/simulation/core/platform.h"
 #include "shauna/fbt/simulation/core/text.h"
 
 #include <cstdio>
@@ -17,8 +18,8 @@ namespace
 constexpr int64_t together = 300'000'000;
 }
 
-dragger::dragger(vr::IVRSystem & system, vr::IVRInput & input, vr::IVROverlay & overlays, vr::IVRChaperoneSetup & setup, vr::IVRDebug & driver, messenger & to_driver, const std::filesystem::path & manifest) :
-        system(system), input(input), overlays(overlays), driver(driver), to_driver(to_driver), space(setup)
+dragger::dragger(vr::IVRSystem & system, vr::IVRInput & input, vr::IVROverlay & overlays, vr::IVRChaperoneSetup & setup, vr::IVRApplications & applications, vr::IVRDebug & driver, messenger & to_driver, const std::filesystem::path & manifest) :
+        system(system), input(input), overlays(overlays), applications(applications), driver(driver), to_driver(to_driver), space(setup)
 {
 	auto check = [](vr::EVRInputError error) {
 		if (error != vr::VRInputError_None)
@@ -118,12 +119,56 @@ void dragger::read(int side)
 	}
 }
 
+void dragger::look_for_game(const settings & current, int64_t now)
+{
+	if (not current.wants_simple_mode())
+	{
+		game.clear();
+		game_id = 0;
+		next_game = 0;
+		return;
+	}
+	if (now < next_game)
+		return;
+	next_game = now + 250'000'000;
+	const uint32_t id = applications.GetCurrentSceneProcessId();
+	if (id == game_id and (id == 0 or not game.empty()))
+		return;
+	game_id = id;
+	const auto next = platform::process_name(id);
+	if (std::exchange(game, next) == next)
+		return;
+	constexpr int most = 300;
+	if (lines < most)
+	{
+		++lines;
+		log_info(game.empty() ? "simple.no_game" : "simple.game", game);
+	}
+}
+
+std::string dragger::ask_driver(const std::string & request)
+{
+	char answer[256]{};
+	for (vr::TrackedDeviceIndex_t i = 0; i < vr::k_unMaxTrackedDeviceCount; ++i)
+	{
+		char serial[64]{};
+		if (system.GetTrackedDeviceClass(i) != vr::TrackedDeviceClass_GenericTracker)
+			continue;
+		system.GetStringTrackedDeviceProperty(i, vr::Prop_SerialNumber_String, serial, sizeof(serial), nullptr);
+		if (not std::string_view(serial).starts_with("shauna_fbt_simulation_"))
+			continue;
+		driver.DriverDebugRequest(i, request.c_str(), answer, sizeof(answer) - 1);
+		break;
+	}
+	return answer;
+}
+
 void dragger::move_legs(const settings & current, int64_t now)
 {
 	const auto & wanted = current.buttons.legs;
 	const bool dragging = drag.dragging() and now - held_since > together;
 	const std::array busy{dragging and held == 0, dragging and held == 1};
-	const auto changed = legs.update({wanted.in(pressed[0]), wanted.in(pressed[1])}, {not busy[0], not busy[1]}, current.wants_legs_by_hand(), current.buttons.legs_mode, {bool(pressed[0] & wanted.held), bool(pressed[1] & wanted.held)});
+	const auto changed = legs.update({wanted.in(pressed[0]), wanted.in(pressed[1])}, {not busy[0], not busy[1]}, current.wants_legs_by_hand() and not current.simple_in(game), current.buttons.legs_mode, {bool(pressed[0] & wanted.held), bool(pressed[1] & wanted.held)});
 	for (int side = 0; side < 2; ++side)
 	{
 		if (not(changed & (1 << side)))
@@ -146,33 +191,30 @@ void dragger::tell_driver(int64_t now, bool paused, const std::string & error)
 	        .legs = active,
 	        .given = {available[0].value_or(0), available[1].value_or(0)},
 	        .pressed = pressed,
+	        .game = game,
 	});
 	if (to_driver.heard())
 	{
 		told = asked = active;
+		game_asked = game;
 		return;
+	}
+	if (game != game_asked or (not game.empty() and now >= next_game_tell))
+	{
+		game_asked = game;
+		next_game_tell = now + 1'000'000'000;
+		ask_driver("game " + game);
 	}
 	if ((active == 0 and told == 0) or (active == asked and now < next_tell))
 		return;
 	asked = active;
 	next_tell = now + 250'000'000;
 
-	char answer[256]{};
-	for (vr::TrackedDeviceIndex_t i = 0; i < vr::k_unMaxTrackedDeviceCount; ++i)
-	{
-		char serial[64]{};
-		if (system.GetTrackedDeviceClass(i) != vr::TrackedDeviceClass_GenericTracker)
-			continue;
-		system.GetStringTrackedDeviceProperty(i, vr::Prop_SerialNumber_String, serial, sizeof(serial), nullptr);
-		if (not std::string_view(serial).starts_with("shauna_fbt_simulation_"))
-			continue;
-		driver.DriverDebugRequest(i, ("feet " + std::to_string(active)).c_str(), answer, sizeof(answer) - 1);
-		break;
-	}
-	if (std::strstr(answer, ("\"feet\": " + std::to_string(active)).c_str()))
+	const auto answer = ask_driver("feet " + std::to_string(active));
+	if (answer.contains("\"feet\": " + std::to_string(active)))
 		told = active;
 	else if (not std::exchange(no_answer, true))
-		log_warning("legs.no_answer", std::string(answer));
+		log_warning("legs.no_answer", answer);
 }
 
 bool dragger::update(const settings & current, int64_t now)
@@ -199,6 +241,8 @@ bool dragger::update(const settings & current, int64_t now)
 		}
 	}
 
+	look_for_game(current, now);
+
 	vr::VRActiveActionSet_t active{};
 	active.ulActionSet = set;
 	const auto error = input.UpdateActionState(&active, sizeof(active), 1);
@@ -219,11 +263,12 @@ bool dragger::update(const settings & current, int64_t now)
 	move_legs(current, now);
 	tell_driver(now, false);
 
-	if (current.wants_space_drag())
+	const bool drags = current.wants_space_drag() and not current.simple_in(game);
+	if (drags)
 		move_room(current, now);
 	else if (dragged)
 		start_over();
-	dragged = current.wants_space_drag();
+	dragged = drags;
 	return true;
 }
 

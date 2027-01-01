@@ -19,6 +19,7 @@ class dragger
 	vr::IVRSystem & system;
 	vr::IVRInput & input;
 	vr::IVROverlay & overlays;
+	vr::IVRApplications & applications;
 	vr::IVRDebug & driver;
 	messenger & to_driver;
 	room space;
@@ -45,11 +46,16 @@ class dragger
 	std::array<std::optional<uint8_t>, 2> available;
 	bool drag_blocked = false, back_blocked = false;
 	int lines = 0;
+	std::string game, game_asked;
+	uint32_t game_id = 0;
+	int64_t next_game = 0, next_game_tell = 0;
 
 	void start_over();
 	uint64_t current_universe();
 	void read(int side);
+	void look_for_game(const settings &, int64_t now);
 	void move_legs(const settings &, int64_t now);
+	std::string ask_driver(const std::string & request);
 	void tell_driver(int64_t now, bool paused, const std::string & error = {});
 	bool asks(const combination &, bool & blocked) const;
 	bool wants_to_drag(const settings &, int64_t now);
@@ -59,7 +65,7 @@ class dragger
 	void pulse(float duration, int side);
 
 public:
-	dragger(vr::IVRSystem &, vr::IVRInput &, vr::IVROverlay &, vr::IVRChaperoneSetup &, vr::IVRDebug &, messenger &, const std::filesystem::path & actions);
+	dragger(vr::IVRSystem &, vr::IVRInput &, vr::IVROverlay &, vr::IVRChaperoneSetup &, vr::IVRApplications &, vr::IVRDebug &, messenger &, const std::filesystem::path & actions);
 
 	bool update(const settings &, int64_t now);
 };

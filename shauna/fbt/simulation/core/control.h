@@ -34,6 +34,7 @@ public:
 		bool headset_unsure = false;
 		std::array<std::string, 2> controllers;
 		uint8_t legs = 0;
+		bool simple = false;
 		buttons_status buttons;
 	};
 	struct pose_list

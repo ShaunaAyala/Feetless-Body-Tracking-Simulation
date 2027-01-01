@@ -31,6 +31,7 @@
 - **Has a [menu](#menu)** inside SteamVR and in a window.
 - **Moves the legs with your hands,** with [the buttons that you choose](#controller-buttons).
 - **Moves the world with your hand,** if you turn on [space drag](#space-drag).
+- **Steps aside in Roblox and Minecraft,** if you turn on the [simple mode](#simple-mode).
 - **Speaks English and Spanish.**
 
 It cannot see your legs: what you see in the game will not always match your real body.
@@ -103,6 +104,7 @@ The ones you are most likely to change:
 | `calibration_sound` | Two clicks when a calibration is done |
 | `legs_by_hand` | Moving the legs with your hands. On by default |
 | `hands_with_legs` | Your avatar's hands also move meanwhile. Off by default: they stay still |
+| `simple_mode` | Only the headset and the hands in Roblox, Minecraft or both. Off by default |
 | `space_drag` | Moving the world with your hand. Off by default |
 | `buttons` | The controller buttons for both |
 | `prediction_ms` | How far ahead of you the body goes, so that it is not late |
@@ -146,6 +148,14 @@ To move a leg, **pull the trigger and push the stick in** on that side: the cont
 
 The game also gets those buttons. If the gesture of a hand stays locked in VRChat, choose a combination without the stick.
 
+## Simple mode
+
+To play Roblox or Minecraft with only the headset and the hands, turn on **Simple mode** in **Home** and choose **Roblox**, **Minecraft** or **Both**. It is off until you turn it on.
+
+While one of those games is open in SteamVR, all the trackers are disconnected, and the buttons for the legs and for space drag are only for the game. When you leave it, or turn the simple mode off, they come back by themselves. Nothing changes in VRChat or in any other game.
+
+The games are recognized by their program. The one of Minecraft is Java, so another VR game made with Java counts as Minecraft.
+
 ## Space drag
 
 It is off until you turn it on in the menu, in **Controllers → Move the world**. Then:
@@ -169,7 +179,7 @@ Add `Authorization: Bearer <key>` to every request. The port and the key change 
 
 | Request | What it does |
 |---|---|
-| `GET state` | Posture, height, floor, headset, controllers, their buttons and which legs follow a hand. `calibrations` goes up each time it calibrates |
+| `GET state` | Posture, height, floor, headset, controllers, their buttons, which legs follow a hand and if the simple mode is acting. `calibrations` goes up each time it calibrates |
 | `GET settings` | The settings, with the names of `settings.json` |
 | `PATCH settings` | Changes only what you send, like `{"height_cm": 165}`. It is saved in `settings.json` |
 | `GET poses` | The names of the poses for each posture, and the chosen one |
@@ -196,7 +206,7 @@ The website is in `docs` and has nothing to build. To see it, run `python3 -m ht
 
 ## Good to know
 
-- A separate program reads the buttons and makes the controllers vibrate. If you turn off moving the legs with your hands and space drag, it is not even open.
+- A separate program reads the buttons and makes the controllers vibrate. It also looks at which game is open, for the simple mode. If you turn off moving the legs with your hands, space drag and the simple mode, it is not even open.
 - To keep a hand still, the driver changes inside SteamVR the position that the program of your controllers gives. If it cannot, the leg moves anyway and `log.txt` says so.
 - It works with any headset and controllers that use SteamVR, and adapts when you change them. If yours are not known, the hands may be a couple of centimeters off, and `log.txt` has a line with what is needed to add them.
 - If the hands do not match yours, there is a setting for the grip, `advanced.grip`.

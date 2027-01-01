@@ -15,6 +15,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <timeapi.h>
+#include <tlhelp32.h>
 #else
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -223,6 +224,33 @@ std::vector<fs::path> vrchat_log_directories()
 		res.push_back(steam / "steamapps/compatdata/438100/pfx/drive_c/users/steamuser/AppData/LocalLow/VRChat/VRChat");
 #endif
 	return res;
+}
+
+std::string process_name(uint32_t id)
+{
+	if (id == 0)
+		return {};
+#ifdef _WIN32
+	const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+	if (all == INVALID_HANDLE_VALUE)
+		return {};
+	std::string res;
+	PROCESSENTRY32W entry{.dwSize = sizeof(entry)};
+	for (BOOL more = Process32FirstW(all, &entry); more; more = Process32NextW(all, &entry))
+	{
+		if (entry.th32ProcessID != id)
+			continue;
+		const auto name = fs::path(entry.szExeFile).filename().u8string();
+		res.assign(name.begin(), name.end());
+		break;
+	}
+	CloseHandle(all);
+	return res;
+#else
+	std::string res = read_whole("/proc/" + std::to_string(id) + "/cmdline").value_or("");
+	res.resize(std::min(res.size(), res.find('\0')));
+	return res.substr(res.find_last_of("/\\") + 1);
+#endif
 }
 
 std::string system_language()

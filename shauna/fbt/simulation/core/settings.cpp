@@ -219,6 +219,8 @@ std::string settings::to_text() const
 	line("");
 	comment(text("help.trackers"));
 	line("\"trackers\": { \"hip\": " + yes(trackers & hip) + ", \"chest\": " + yes(trackers & chest) + ", \"knees\": " + yes(trackers & knees) + ", \"feet\": " + yes(trackers & feet) + ", \"elbows\": " + yes(trackers & elbows) + " },");
+	comment(text("help.simple_mode"));
+	line("\"simple_mode\": { \"enabled\": " + yes(simple_mode.enabled) + ", \"games\": " + in_quotes(magic_enum::enum_name(simple_mode.games)) + " },");
 	line("");
 	comment(text("help.space_drag"));
 	line("\"space_drag\": { \"enabled\": " + yes(space_drag.enabled) + ", \"speed\": " + decimal(space_drag.speed * 100) + ", \"invert\": " + yes(space_drag.invert) + ", \"vertical\": " + yes(space_drag.vertical) + " },");
@@ -321,6 +323,15 @@ settings settings::parse(std::string_view text)
 			res.trackers &= ~bit;
 	}
 	read(file, "record_movements", res.record);
+
+	const auto & simple = section(file, "simple_mode");
+	read(simple, "enabled", res.simple_mode.enabled);
+	std::string games(magic_enum::enum_name(res.simple_mode.games));
+	read(simple, "games", games);
+	if (const auto found = magic_enum::enum_cast<simple_games>(games))
+		res.simple_mode.games = *found;
+	else
+		throw std::runtime_error(format_text("settings.expected", std::string("games"), format_text("settings.games", games)));
 
 	const auto & drag = section(file, "space_drag");
 	read(drag, "enabled", res.space_drag.enabled);

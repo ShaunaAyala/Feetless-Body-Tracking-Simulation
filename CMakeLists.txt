@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(shauna_fbt_simulation
-	VERSION 0.8.0
+	VERSION 0.9.0
 	DESCRIPTION "Feetless Body Tracking Simulation (FBT Simulation)"
 	LANGUAGES CXX
 )

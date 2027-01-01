@@ -160,6 +160,7 @@ http_response control::state()
 	        {"headset_unsure", now.headset_unsure},
 	        {"controllers", {{"left", now.controllers[0]}, {"right", now.controllers[1]}}},
 	        {"legs_by_hand", {{"left", bool(now.legs & 1)}, {"right", bool(now.legs & 2)}}},
+	        {"simple_mode", now.simple},
 	        {"buttons", json::parse(hands.to_text())},
 	});
 }

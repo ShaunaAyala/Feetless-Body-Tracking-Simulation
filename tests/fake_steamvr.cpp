@@ -18,6 +18,7 @@
 #include <nlohmann/json.hpp>
 #include <mutex>
 #include <openvr_driver.h>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <thread>
@@ -25,7 +26,10 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <csignal>
 #include <dlfcn.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 using namespace shauna::fbt::simulation;
@@ -477,6 +481,191 @@ int test_space_drag()
 	for (auto & [_, i]: host.trackers)
 		i.driver->Deactivate();
 	provider->Cleanup();
+	std::error_code ec;
+	fs::remove_all(directory, ec);
+	return finish();
+}
+
+class fake_game
+{
+#ifdef _WIN32
+	PROCESS_INFORMATION process{};
+#else
+	pid_t process = 0;
+#endif
+
+public:
+	static inline fs::path own;
+	static constexpr const char * argument = "--game";
+
+	explicit fake_game(const char * name)
+	{
+		const auto path = directory / name;
+		std::error_code ec;
+		fs::copy_file(own, path, fs::copy_options::overwrite_existing, ec);
+		CHECK(not ec);
+#ifdef _WIN32
+		STARTUPINFOW info{.cb = sizeof(info)};
+		std::wstring line = L"\"" + path.wstring() + L"\" --game";
+		CHECK(CreateProcessW(path.c_str(), line.data(), nullptr, nullptr, false, 0, nullptr, nullptr, &info, &process));
+#else
+		process = fork();
+		if (process == 0)
+		{
+			execl(path.c_str(), path.c_str(), argument, nullptr);
+			_exit(1);
+		}
+#endif
+	}
+	fake_game(const fake_game &) = delete;
+	~fake_game()
+	{
+#ifdef _WIN32
+		TerminateProcess(process.hProcess, 0);
+		WaitForSingleObject(process.hProcess, 5000);
+		CloseHandle(process.hThread);
+		CloseHandle(process.hProcess);
+#else
+		kill(process, SIGKILL);
+		waitpid(process, nullptr, 0);
+#endif
+	}
+	uint32_t id() const
+	{
+#ifdef _WIN32
+		return process.dwProcessId;
+#else
+		return uint32_t(process);
+#endif
+	}
+};
+
+int test_simple_mode()
+{
+	std::atomic<bool> working = true;
+	std::jthread between([&](std::stop_token stop) {
+		for (std::streamoff done = 0; not stop.stop_requested(); std::this_thread::sleep_for(10ms))
+		{
+			std::ifstream file(directory / "requests.txt", std::ios::binary);
+			file.seekg(done);
+			for (std::string line; std::getline(file, line) and not file.eof(); done = file.tellg())
+			{
+				if (line.ends_with('\r'))
+					line.pop_back();
+				char answer[256];
+				if (auto * driver = tracker("shauna_fbt_simulation_waist").driver; driver and working)
+					driver->DebugRequest(line.c_str(), answer, sizeof(answer));
+			}
+		}
+	});
+	auto play = [](uint32_t id) { CHECK(platform::replace_file(directory / "game.txt", std::to_string(id) + "\n", false)); };
+	auto press = [](const std::string & left) {
+		CHECK(platform::replace_file(directory / "press.txt", left + "\n\n", false));
+		wait(200ms);
+	};
+	auto read = [](const char * name) {
+		std::stringstream text;
+		text << std::ifstream(directory / name).rdbuf();
+		return text.str();
+	};
+	auto connected = [] {
+		int res = 0;
+		for (const auto & [name, _]: joints)
+			res += tracker(name).last.deviceIsConnected;
+		return res;
+	};
+	auto there = [&] { return connected() == int(joints.size()); };
+	auto gone = [&] { return connected() == 0; };
+	auto stays = [](auto && what) {
+		for (int i = 0; i < 100; ++i)
+		{
+			if (not what())
+				return false;
+			wait(10ms);
+		}
+		return true;
+	};
+
+	wait(12s, [&] { return read("log-space-drag.txt").find("listos") != std::string::npos and there(); });
+	CHECK(there());
+	const auto connection = nlohmann::json::parse(read("connection.json"));
+	const std::string key = connection["key"];
+	const std::string url = connection["url"];
+	const int port = std::stoi(url.substr(url.rfind(':') + 1));
+	auto now = [&] { return nlohmann::json::parse(ask(port, key, "GET", "/v1/state").body); };
+	auto change = [&](const char * patch) { CHECK(ask(port, key, "PATCH", "/v1/settings", patch).status == 200); };
+
+	std::optional<fake_game> vrchat(std::in_place, "VRChat.exe"), roblox(std::in_place, "RobloxPlayerBeta.exe"), minecraft(std::in_place, "javaw.exe");
+	wait(300ms);
+
+	play(roblox->id());
+	wait(1500ms);
+	CHECK(there() and now()["simple_mode"] == false and now()["buttons"]["game"] == "");
+
+	change(R"({"simple_mode": {"enabled": true}})");
+	wait(5s, gone);
+	CHECK(gone() and stays(gone));
+	CHECK(now()["simple_mode"] == true and now()["buttons"]["game"] == "RobloxPlayerBeta.exe");
+	CHECK(logged("Modo simple en RobloxPlayerBeta.exe"));
+	for (const auto & [name, _]: joints)
+		CHECK(not tracker(name).last.poseIsValid);
+	press("TS");
+	CHECK(now()["buttons"]["left"]["pressed"] == "trigger + stick" and now()["buttons"]["left"]["leg"] == false and now()["legs_by_hand"]["left"] == false);
+	press("");
+
+	play(vrchat->id());
+	wait(5s, there);
+	CHECK(there() and stays(there) and now()["simple_mode"] == false);
+	press("TS");
+	press("");
+	CHECK(now()["legs_by_hand"]["left"] == true);
+	play(minecraft->id());
+	wait(5s, gone);
+	wait(300ms);
+	CHECK(gone());
+	CHECK(now()["legs_by_hand"]["left"] == false and now()["simple_mode"] == true);
+	CHECK(now()["buttons"]["game"] == "javaw.exe");
+	play(0);
+	wait(5s, there);
+	CHECK(there() and now()["buttons"]["game"] == "");
+	CHECK(now()["legs_by_hand"]["left"] == false);
+
+	change(R"({"simple_mode": {"games": "minecraft"}})");
+	play(roblox->id());
+	wait(2500ms);
+	CHECK(there());
+	play(minecraft->id());
+	wait(5s, gone);
+	CHECK(gone());
+	change(R"({"simple_mode": {"games": "roblox"}})");
+	wait(5s, there);
+	CHECK(there());
+	play(roblox->id());
+	wait(5s, gone);
+	CHECK(gone());
+
+	change(R"({"simple_mode": {"enabled": false}})");
+	wait(5s, there);
+	CHECK(there() and stays(there));
+
+	write_settings(R"(, "legs_by_hand": false, "simple_mode": {"enabled": true}, "advanced": {"local_connection": false})");
+	wait(20s, gone);
+	CHECK(gone() and stays(gone) and not fs::exists(directory / "connection.json"));
+	working = false;
+	wait(6s, there);
+	CHECK(there());
+	CHECK(read("space-drag-test.txt").find("FALLO") == std::string::npos);
+	if (failures)
+		std::printf("%s\n%s", read("log.txt").c_str(), read("log-space-drag.txt").c_str());
+
+	between.request_stop();
+	between.join();
+	for (auto & [_, i]: host.trackers)
+		i.driver->Deactivate();
+	provider->Cleanup();
+	vrchat.reset();
+	roblox.reset();
+	minecraft.reset();
 	std::error_code ec;
 	fs::remove_all(directory, ec);
 	return finish();
@@ -1023,6 +1212,12 @@ int test_headsets(const std::function<pose(float)> & hand)
 
 int main(int argc, char ** argv)
 {
+	if (argc > 1 and argv[1] == std::string_view(fake_game::argument))
+	{
+		std::this_thread::sleep_for(100s);
+		return 0;
+	}
+	fake_game::own = fs::absolute(argv[0]);
 	directory = fs::temp_directory_path() / ("fbt-steamvr-" + std::to_string(std::random_device{}()));
 	fs::create_directories(directory);
 #ifdef _WIN32
@@ -1054,7 +1249,7 @@ int main(int argc, char ** argv)
 
 	const std::string_view only = argc > 2 ? argv[2] : "";
 	write_settings(only == "space_drag" ? R"(, "legs_by_hand": false)" : "");
-	if (only == "legs")
+	if (only == "legs" or only == "simple")
 		std::ofstream(directory / "press.txt") << "\n\n";
 	if (only.empty())
 		std::ofstream(directory / "still-hands.txt") << SHAUNA_FBT_SIMULATION_VERSION << "\n";
@@ -1108,6 +1303,8 @@ int main(int argc, char ** argv)
 		return test_space_drag();
 	if (only == "legs")
 		return test_legs();
+	if (only == "simple")
+		return test_simple_mode();
 	if (argc > 2 and std::string_view(argv[2]) == "menu")
 		return test_menu();
 	if (argc > 2 and std::string_view(argv[2]) == "calibration")

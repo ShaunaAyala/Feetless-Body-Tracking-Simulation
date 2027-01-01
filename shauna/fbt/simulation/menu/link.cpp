@@ -271,6 +271,7 @@ void link::run(std::stop_token stop)
 					status.controllers = {hands.at("left").get<std::string>(), hands.at("right").get<std::string>()};
 					if (const auto legs = s.value("legs_by_hand", json::object()); legs.is_object())
 						status.legs = uint8_t((legs.value("left", false) ? 1 : 0) | (legs.value("right", false) ? 2 : 0));
+					status.simple = s.value("simple_mode", false);
 					if (const auto hands = s.find("buttons"); hands != s.end())
 						status.buttons = buttons_status::parse(hands->dump());
 					std::lock_guard lock(mutex);

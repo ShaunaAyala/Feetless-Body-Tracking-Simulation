@@ -40,6 +40,7 @@ struct buttons_status
 	uint8_t legs = 0;
 	std::array<uint8_t, 2> given{};
 	std::array<uint8_t, 2> pressed{};
+	std::string game;
 
 	static buttons_status parse(const std::string &);
 	std::string to_text() const;

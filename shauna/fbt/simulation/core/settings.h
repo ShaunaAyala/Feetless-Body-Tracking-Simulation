@@ -3,6 +3,7 @@
 #include "shauna/fbt/simulation/core/body_posture.h"
 #include "shauna/fbt/simulation/core/buttons.h"
 #include "shauna/fbt/simulation/core/device_names.h"
+#include "shauna/fbt/simulation/core/simple_mode.h"
 
 #include <array>
 #include <cstdint>
@@ -74,6 +75,20 @@ struct settings
 		combination drag_back{.held = stick, .hand = 0};
 		bool operator==(const button_choices &) const = default;
 	} buttons;
+	struct simple
+	{
+		bool enabled = false;
+		simple_games games = simple_games::both;
+		bool operator==(const simple &) const = default;
+	} simple_mode;
+	bool wants_simple_mode() const
+	{
+		return enabled and simple_mode.enabled;
+	}
+	bool simple_in(std::string_view application) const
+	{
+		return wants_simple_mode() and simple_mode_applies(simple_mode.games, application);
+	}
 	bool wants_space_drag() const
 	{
 		return enabled and space_drag.enabled;
@@ -84,7 +99,7 @@ struct settings
 	}
 	bool wants_buttons() const
 	{
-		return wants_space_drag() or wants_legs_by_hand();
+		return wants_space_drag() or wants_legs_by_hand() or wants_simple_mode();
 	}
 
 	headset_choice headset = headset_choice::automatic;

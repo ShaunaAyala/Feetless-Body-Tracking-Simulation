@@ -173,6 +173,13 @@ void test_buttons()
 	CHECK(error(R"({"buttons": {"drag": "grip"}})").find("drag") != std::string::npos);
 	CHECK(settings{}.legs_by_hand and not settings{}.hands_with_legs and settings{}.wants_buttons() and not settings::parse(R"({"legs_by_hand": false})").wants_buttons() and not settings::parse(R"({"legs_by_hand": true, "enabled": false})").wants_buttons());
 
+	const auto simple = settings::parse(R"({"simple_mode": {"enabled": true, "games": "roblox"}, "legs_by_hand": false})");
+	CHECK(simple.simple_mode.games == simple_games::roblox and simple.wants_buttons() and settings::parse(simple.to_json()) == simple);
+	CHECK(simple.simple_in("RobloxPlayerBeta.exe") and not simple.simple_in("javaw.exe") and not simple.simple_in("VRChat.exe"));
+	CHECK(not settings{}.simple_mode.enabled and settings{}.simple_mode.games == simple_games::both and not settings{}.simple_in("RobloxPlayerBeta.exe"));
+	CHECK(not settings::parse(R"({"enabled": false, "simple_mode": {"enabled": true}})").simple_in("RobloxPlayerBeta.exe"));
+	CHECK(error(R"({"simple_mode": {"games": "all"}})").find("games") != std::string::npos);
+
 	leg_buttons legs;
 	const std::array none{false, false}, both{true, true}, left{true, false};
 	CHECK(legs.update(both, both, true) == 0);
@@ -207,7 +214,7 @@ void test_buttons()
 	CHECK(settings::parse(m.to_json()).buttons == m.buttons);
 	CHECK(error(R"({"buttons": {"legs_mode": "twice"}})").find("legs_mode") != std::string::npos);
 
-	const buttons_status told{.connected = true, .paused = true, .error = "ñ \"1\"", .legs = 2, .given = {31, 0}, .pressed = {5, 0}};
+	const buttons_status told{.connected = true, .paused = true, .error = "ñ \"1\"", .legs = 2, .given = {31, 0}, .pressed = {5, 0}, .game = "VRChat.exe"};
 	CHECK(buttons_status::parse(told.to_text()) == told and buttons_status::parse(buttons_status{}.to_text()) == buttons_status{});
 	for (const char * wrong: {"", "[]", "{}", R"({"connected": 1})", R"({"connected":true,"paused":false,"error":"","left":{"given":"wheel","pressed":"","leg":false},"right":{"given":"","pressed":"","leg":false}})"})
 	{
@@ -354,6 +361,21 @@ void test_busy_file()
 }
 }
 
+void test_simple_games()
+{
+	using enum simple_games;
+	for (auto name: {"Minecraft", "Vivecraft", "java", "javaw", "OpenComposite_java", "javaw.exe", "Java.EXE"})
+		CHECK(not simple_mode_applies(roblox, name) and simple_mode_applies(minecraft, name) and simple_mode_applies(both, name));
+	for (auto name: {"RobloxPlayerBeta", "roblox", "RobloxPlayerBeta.exe"})
+		CHECK(simple_mode_applies(roblox, name) and not simple_mode_applies(minecraft, name) and simple_mode_applies(both, name));
+	for (auto name: {"VRChat", "VRChat.exe", "", ".exe", "Beat Saber", "javascript", "wayvr"})
+	{
+		for (auto games: {roblox, minecraft, both})
+			CHECK(not simple_mode_applies(games, name));
+	}
+	CHECK(platform::process_name(0).empty() and platform::process_name(0x7ffffff0).empty());
+}
+
 int main(int, char ** argv)
 {
 #ifndef _WIN32
@@ -367,6 +389,7 @@ int main(int, char ** argv)
 	test_example();
 	test_values();
 	test_buttons();
+	test_simple_games();
 	test_report();
 	test_file();
 	test_busy_file();

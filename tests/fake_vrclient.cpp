@@ -495,6 +495,12 @@ struct applications : stand_in::applications
 		check(key == std::string("shauna.fbt.simulation.") + (is_menu() ? "menu" : "space_drag"), "su nombre");
 		return vr::VRApplicationError_None;
 	}
+	uint32_t GetCurrentSceneProcessId() override
+	{
+		uint32_t id = 0;
+		std::ifstream(shauna::fbt::simulation::platform::data_directory() / "game.txt") >> id;
+		return id;
+	}
 } apps;
 
 class core

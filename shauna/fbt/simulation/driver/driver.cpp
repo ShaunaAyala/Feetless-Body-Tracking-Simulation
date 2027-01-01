@@ -169,6 +169,7 @@ class provider : public vr::IServerTrackedDeviceProvider
 
 	std::mutex mutex;
 	devices found;
+	std::optional<std::string> told_game;
 
 	std::atomic<uint8_t> wanted = 0;
 	std::atomic<uint8_t> feet = 0;
@@ -301,6 +302,11 @@ std::string provider::debug(std::string_view request)
 		feet = request[5] - '0';
 		feet_told = clock::now().time_since_epoch().count();
 	}
+	if (request.starts_with("game "))
+	{
+		std::lock_guard lock(mutex);
+		told_game = request.substr(5);
+	}
 	return "{\"tracked\": " + std::string(tracked ? "true" : "false") +
 	       ", \"posture\": " + std::to_string(posture) +
 	       ", \"height\": " + std::to_string(height) +
@@ -402,6 +408,9 @@ void provider::run(std::stop_token stop)
 	std::array<leg_watch, 2> leg_moves;
 	still_hands still(platform::data_directory());
 	std::array<uint32_t, 2> used{vr::k_unTrackedDeviceIndexInvalid, vr::k_unTrackedDeviceIndexInvalid};
+	std::string game;
+	auto game_told = clock::now();
+	bool simple = false;
 	bool logged_head = false;
 	bool logged_floor = false;
 	bool lost = true;
@@ -425,7 +434,6 @@ void provider::run(std::stop_token stop)
 			{
 				current = *next;
 				body->apply(current);
-				wanted = current.enabled ? current.trackers : 0;
 				buttons_wanted = current.wants_buttons();
 				menu_wanted = current.steamvr_menu;
 				logged_hands = {};
@@ -461,7 +469,25 @@ void provider::run(std::stop_token stop)
 		{
 			feet = told->legs;
 			feet_told = now.time_since_epoch().count();
+			game = told->game;
+			game_told = now;
 		}
+		{
+			std::lock_guard lock(mutex);
+			if (told_game)
+			{
+				game = *std::exchange(told_game, std::nullopt);
+				game_told = now;
+			}
+		}
+		if (now - game_told > 3s)
+			game.clear();
+		if (const bool next = current.simple_in(game); next != simple)
+		{
+			simple = next;
+			log_info(simple ? "simple.on" : "simple.off", game);
+		}
+		wanted = current.enabled and not simple ? current.trackers : 0;
 		if (feet and now.time_since_epoch() - clock::duration(feet_told) > 1s)
 		{
 			feet = 0;
@@ -557,6 +583,7 @@ void provider::run(std::stop_token stop)
 			        .headset_unsure = known.headset and is_unsure_headset(*known.headset),
 			        .controllers = {},
 			        .legs = legs,
+			        .simple = simple,
 			        .buttons = {},
 			};
 			for (int side = 0; side < 2; ++side)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -17,6 +18,7 @@ std::filesystem::path home_directory();
 std::filesystem::path desktop_directory();
 void show_in_folder(const std::filesystem::path &);
 std::string system_name();
+std::string process_name(uint32_t id);
 
 std::filesystem::path own_directory();
 std::filesystem::path openvr_paths_file();
