@@ -10,7 +10,7 @@ static int failures = 0;
 using phase = tpose_detector::phase;
 static constexpr int64_t ms = 1'000'000;
 
-static tpose_detector::input arms(float yaw = 0, float pitch = 0, glm::vec3 base = {0, 1.66, 0}, float reach = 0.72, float drop = 0.25)
+static tpose_detector::input arms(float yaw = 0, float pitch = 0, glm::vec3 base = {0, 1.65, 0}, float reach = 0.72, float drop = 0.25)
 {
 	const glm::quat q = glm::angleAxis(yaw, glm::vec3{0, 1, 0});
 	return {
@@ -52,11 +52,11 @@ int main()
 		CHECK(r.changes == 2 and r.ended == -1);
 	}
 	{
-		auto r = run([&](int64_t t) { return arms(0, 0, {0, 1.66, 0}, t < 2300 * ms ? 0.72 : 0.2, t < 2300 * ms ? 0.25 : 0.8); }, 8000 * ms);
+		auto r = run([&](int64_t t) { return arms(0, 0, {0, 1.65, 0}, t < 2300 * ms ? 0.72 : 0.2, t < 2300 * ms ? 0.25 : 0.8); }, 8000 * ms);
 		CHECK(r.held == -1 and r.ended > 2300 * ms);
 	}
 	{
-		auto r = run([&](int64_t t) { bool open = t < 6000 * ms or t > 8000 * ms; return arms(0, 0, {0, 1.66, 0}, open ? 0.72 : 0.2, open ? 0.25 : 0.8); }, 12'000 * ms);
+		auto r = run([&](int64_t t) { bool open = t < 6000 * ms or t > 8000 * ms; return arms(0, 0, {0, 1.65, 0}, open ? 0.72 : 0.2, open ? 0.25 : 0.8); }, 12'000 * ms);
 		CHECK(r.ended >= 6000 * ms and r.ended < 6500 * ms);
 		CHECK(r.held >= 10'500 * ms and r.held < 10'700 * ms);
 		CHECK(r.changes == 5);
@@ -69,18 +69,18 @@ int main()
 		CHECK(lost(1000 * ms).held == -1);
 	}
 	{
-		auto r = run([&](int64_t t) { return arms(0.03 * std::sin(t * 1e-8), 0, {0.02 * std::sin(t * 5e-9), 1.66, 0}); }, 3500 * ms);
+		auto r = run([&](int64_t t) { return arms(0.03 * std::sin(t * 1e-8), 0, {0.02 * std::sin(t * 5e-9), 1.65, 0}); }, 3500 * ms);
 		CHECK(r.held > 0);
-		r = run([&](int64_t t) { return arms(0, 0, {t * 0.3e-9, 1.66, 0}); }, 8000 * ms);
+		r = run([&](int64_t t) { return arms(0, 0, {t * 0.3e-9, 1.65, 0}); }, 8000 * ms);
 		CHECK(r.held == -1);
-		r = run([&](int64_t t) { return arms(0, 0, {0, 1.66, 0}, 0.72, 0.18 + 0.22 * std::sin(t * 4e-9)); }, 8000 * ms);
+		r = run([&](int64_t t) { return arms(0, 0, {0, 1.65, 0}, 0.72, 0.18 + 0.22 * std::sin(t * 4e-9)); }, 8000 * ms);
 		CHECK(r.held == -1);
 	}
 	CHECK(tpose_detector::is_tpose(arms()));
 	CHECK(tpose_detector::is_tpose(arms(0, -0.2)));
 	CHECK(not tpose_detector::is_tpose(arms(0, -0.8)));
-	CHECK(not tpose_detector::is_tpose(arms(0, 0, {0, 1.66, 0}, 0.25, 0.8)));
-	CHECK(not tpose_detector::is_tpose(arms(0, 0, {0, 1.66, 0}, 0.6, -0.4)));
+	CHECK(not tpose_detector::is_tpose(arms(0, 0, {0, 1.65, 0}, 0.25, 0.8)));
+	CHECK(not tpose_detector::is_tpose(arms(0, 0, {0, 1.65, 0}, 0.6, -0.4)));
 	auto in = arms();
 	in.left = glm::vec3{-0.2, 1.4, -0.6};
 	in.right = glm::vec3{0.2, 1.4, -0.6};

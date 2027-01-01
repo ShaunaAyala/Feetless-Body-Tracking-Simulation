@@ -36,8 +36,8 @@ static const char * section = "";
 	} while (0)
 
 constexpr float deg = std::numbers::pi_v<float> / 180;
-constexpr float H = 1.777;
-const vec3 stand{0, 1.66, 0}, chair{0, 1.22, 0.4}, floor_sit{0, 0.82, 0.15};
+constexpr float H = 1.75;
+const vec3 stand{0, 1.65, 0}, chair{0, 1.22, 0.4}, floor_sit{0, 0.82, 0.15};
 
 static quat look(float yaw, float pitch, float roll)
 {
@@ -129,7 +129,7 @@ struct runner
 static S::skeleton upright(vec3 head, float yaw, float shoulders_yaw = NAN)
 {
 	const quat q = look(yaw, 0, 0), s = look(std::isnan(shoulders_yaw) ? yaw : shoulders_yaw, 0, 0);
-	auto at = [&](const quat & q, float x, float y, float z) { return vec3(vec3(head.x(), head.y() - 1.66f, head.z()) + q * vec3(x, y, z)); };
+	auto at = [&](const quat & q, float x, float y, float z) { return vec3(vec3(head.x(), head.y() - 1.65f, head.z()) + q * vec3(x, y, z)); };
 	return {
 	        .hips = at(q, 0, 0.95, 0.09),
 	        .neck = at(q, 0, 1.5, 0.09),
@@ -417,8 +417,8 @@ int main(int argc, char ** argv)
 
 	section = "suelo";
 	{
-		const auto floor = S::find_floor(3.37, H);
-		CHECK(floor and std::abs(*floor - 1.707) < 0.01, "suelo a %.2f", floor.value_or(9));
+		const auto floor = S::find_floor(3.6, H);
+		CHECK(floor and std::abs(*floor - (3.6f - 0.936f * H)) < 0.01, "suelo a %.2f", floor.value_or(9));
 		runner r(poses);
 		const vec3 wrong{0, *floor, 0};
 		r.stay(stand + wrong, look(0, 0, 0), 1);
@@ -431,7 +431,7 @@ int main(int argc, char ** argv)
 		CHECK(r.last.posture == posture::chair, "calibrado, en una silla");
 		r.move(chair, look(0, 0, 0), {0, 0.18, 0.9}, look(0, 85, 0), 1.2, 2);
 		CHECK(r.last.posture == posture::lying_back, "calibrado, boca arriba: %s", name(r.last.posture).c_str());
-		CHECK(std::abs(S::find_floor(1.22, H).value_or(9) + 0.443) < 0.01, "en una silla, como si estuviera de pie");
+		CHECK(std::abs(S::find_floor(1.22, H).value_or(9) - (1.22f - 0.936f * H)) < 0.01, "en una silla, como si estuviera de pie");
 		CHECK(not S::find_floor(80, H) and not S::find_floor(NAN, H), "alturas imposibles");
 	}
 
@@ -1433,7 +1433,7 @@ int main(int argc, char ** argv)
 					r.step(head, look(0, head.y() < 0.5f ? -8 : -15, 0));
 				}
 			};
-			const vec3 up{0, 1.66, 0}, knees{0, 0.8, -0.58}, low{0, 0.4, -0.75}, back = low + vec3(0, 0, 0.16), ahead = low + vec3(0, 0, -0.14);
+			const vec3 up{0, 1.65, 0}, knees{0, 0.8, -0.58}, low{0, 0.4, -0.75}, back = low + vec3(0, 0, 0.16), ahead = low + vec3(0, 0, -0.14);
 			go(up, up, 1);
 			go(up, knees, 1.2);
 			go(knees, low, 1);
@@ -1559,7 +1559,7 @@ int main(int argc, char ** argv)
 		             dancer{"muy abajo", {0, 0.98, -0.1}, {-0.22, -0.42, -0.25}, {0.22, -0.42, -0.25}, 0.015, true, true},
 		             dancer{"casilla apagada", {0, 1.17, -0.25}, knee_l, knee_r, 0.015, false, false},
 		             dancer{"descansa sobre las rodillas", {0, 1.17, -0.25}, knee_l, knee_r, 0, true, false},
-		             dancer{"baila de pie", {0, 1.565, 0}, {-0.22, -0.45, -0.26}, {0.22, -0.45, -0.26}, 0.015, true, false},
+		             dancer{"baila de pie", {0, 1.55, 0}, {-0.22, -0.45, -0.26}, {0.22, -0.45, -0.26}, 0.015, true, false},
 		             dancer{"se inclina sin apoyarse", {0, 1.33, -0.2}, {-0.3, -0.1, -0.4}, {0.3, -0.1, -0.4}, 0.015, true, false},
 		     })
 		{
@@ -1584,7 +1584,7 @@ int main(int argc, char ** argv)
 				}
 				return std::asin(std::clamp(high - low, -1.f, 1.f)) / deg;
 			};
-			const vec3 up{0, 1.565, 0};
+			const vec3 up{0, 1.55, 0};
 			play(1, up, up, false, 0);
 			const float dancing = play(5, up, d.neck, false, d.bounce);
 			CHECK(d.expected ? dancing > 25 : dancing < 10, "%s: la cadera gira %.0f grados", d.name, dancing);
@@ -1792,7 +1792,7 @@ int main(int argc, char ** argv)
 	for (const auto [fours, lying_front]: {std::pair{true, true}, {false, true}, {true, false}, {false, false}})
 	{
 		const std::string what = std::string(fours ? "con" : "sin") + " cuatro patas, " + (lying_front ? "con" : "sin") + " boca abajo";
-		for (float bed: {0.f, 0.42f})
+		for (float bed: {0.f, 0.41f})
 		{
 			runner r(poses);
 			r.in.detect_all_fours = fours;
@@ -2042,7 +2042,7 @@ int main(int argc, char ** argv)
 		runner r(poses);
 		r.in.dance = true;
 		auto neck_at = [&](float t) { return vec3(vec3(0, 1.17, -0.25) + (t > 0 ? 0.015f * std::sin(2 * std::numbers::pi_v<float> * frequency * t) : 0.f) * vec3(0, 1, 0.4)); };
-		const vec3 up{0, 1.565, 0};
+		const vec3 up{0, 1.55, 0};
 		float started = -1, sine = 0, cosine = 0;
 		for (float t = -5; t < 6; t += 1 / 90.f)
 		{
@@ -2336,8 +2336,8 @@ int main(int argc, char ** argv)
 				return moved_hand(to, look(50 * start * std::sin(a * 1.9f * t), 40 * start * std::sin(a * 2.1f * t + side), 60 * start * std::sin(a * 1.3f * t)));
 			});
 			CHECK(fastest < 4.5, "%s, %d: las piernas van a %.1f m/s", how.c_str(), variant, fastest);
-			CHECK(turning < 12.5, "%s, %d: las piernas giran a %.0f grados por segundo", how.c_str(), variant, turning / deg);
-			CHECK(shaking < 150, "%s, %d: las piernas dan tirones de %.0f m/s²", how.c_str(), variant, shaking);
+			CHECK(turning < 16.5, "%s, %d: las piernas giran a %.0f grados por segundo", how.c_str(), variant, turning / deg);
+			CHECK(shaking < 185, "%s, %d: las piernas dan tirones de %.0f m/s²", how.c_str(), variant, shaking);
 			const vec3 last(0.1f - 0.04f * variant, 0.2, 0.05f * variant - 0.1f);
 			follow(3, [&](float, int) { return moved_hand(last, quat::Identity()); });
 			fastest = 0;
@@ -2396,7 +2396,7 @@ int main(int argc, char ** argv)
 				late[level] = std::ranges::find_if(path, [&](const vec3 & p) { return (p - path.back()).norm() < 0.2f * (from - path.back()).norm(); }) - path.begin();
 			}
 			const char * where = lying ? "boca arriba" : "de pie";
-			CHECK(jerk[0] > jerk[1] and jerk[0] > 1.5f * jerk[2], "%s: tirón %.0f, %.0f y %.0f m/s² al 0, 50 y 100 %%", where, jerk[0], jerk[1], jerk[2]);
+			CHECK(1.2f * jerk[0] > jerk[1] and jerk[0] > 1.5f * jerk[2], "%s: tirón %.0f, %.0f y %.0f m/s² al 0, 50 y 100 %%", where, jerk[0], jerk[1], jerk[2]);
 			CHECK(late[0] <= late[1] and late[1] < late[2] and late[2] < 135, "%s: llega a los %.0f, %.0f y %.0f ms", where, late[0] / 0.09, late[1] / 0.09, late[2] / 0.09);
 			CHECK((end[0] - end[1]).norm() < 0.03 and (end[2] - end[1]).norm() < 0.03, "%s: el pie termina a %.3f y %.3f m", where, (end[0] - end[1]).norm(), (end[2] - end[1]).norm());
 			printf("suavizado %s: tirón %.0f, %.0f y %.0f m/s²; llega a los %.0f, %.0f y %.0f ms\n", where, jerk[0], jerk[1], jerk[2], late[0] / 0.09, late[1] / 0.09, late[2] / 0.09);

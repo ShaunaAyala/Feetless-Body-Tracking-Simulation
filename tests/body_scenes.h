@@ -17,7 +17,7 @@ using vec3 = Eigen::Vector3f;
 using quat = Eigen::Quaternionf;
 using S = body_solver;
 
-constexpr float height = 1.777;
+constexpr float height = 1.75;
 
 inline quat look(float yaw, float pitch, float roll)
 {
@@ -81,7 +81,7 @@ struct scene
 
 inline std::vector<scene> all()
 {
-	const vec3 stand{0, 1.565, 0}, seat{0, 1.12, 0.37}, back{0, 1.07, 0.52}, desk{0, 1.05, 0.2}, ground{0, 0.71, 0.2};
+	const vec3 stand{0, 1.55, 0}, seat{0, 1.12, 0.37}, back{0, 1.07, 0.52}, desk{0, 1.05, 0.2}, ground{0, 0.71, 0.2};
 	const vec3 belly_l{-0.12, 0.1, -0.4}, belly_r{0.12, 0.1, -0.4};
 	std::vector<scene> res;
 
@@ -215,8 +215,8 @@ inline std::vector<scene> all()
 	                {19, side, 180, 0, -78, {-0.02, -0.12, -0.3}, {0.12, 0.08, -0.32}, 180},
 	                {20.4, {0.05, 0.71, 0.1}, 180, 0, 0, {-0.22, -0.45, -0.26}, {0.22, -0.45, -0.26}, 180},
 	                {21.5, {0.05, 0.71, 0.1}, 180, 0, 0, {-0.22, -0.45, -0.26}, {0.22, -0.45, -0.26}, 180},
-	                {23, {0.05, 1.565, 0}, 180, 0, 0, {-0.22, -0.45, -0.26}, {0.22, -0.45, -0.26}, 180},
-	                {24, {0.05, 1.565, 0}, 180, 0, 0, {-0.22, -0.45, -0.26}, {0.22, -0.45, -0.26}, 180},
+	                {23, {0.05, 1.55, 0}, 180, 0, 0, {-0.22, -0.45, -0.26}, {0.22, -0.45, -0.26}, 180},
+	                {24, {0.05, 1.55, 0}, 180, 0, 0, {-0.22, -0.45, -0.26}, {0.22, -0.45, -0.26}, 180},
 	        },
 	        .postures = {{0, 1.6, posture::standing}, {6, 11, posture::lying_side}, {13.4, 15, posture::lying_back}, {17.4, 19, posture::lying_side}, {23.4, 24, posture::standing}},
 	});
