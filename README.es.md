@@ -38,11 +38,11 @@ No puede ver tus piernas: lo que ves en el juego no siempre coincidirá con tu c
 
 ## Instalar
 
-**Windows.** Abre `FBT-Simulation-Setup.exe` y pulsa **Instalar**. No pide permisos de administrador. Puede que Windows diga que no conoce el programa, porque no está firmado: **Más información → Ejecutar de todas formas**.
+**Windows.** Descarga `FBT-Simulation-Setup.exe` de [Releases](https://github.com/ShaunaAyala/Feetless-Body-Tracking-Simulation/releases), ábrelo y pulsa **Instalar**. No pide permisos de administrador.
 
-Todavía no hay ninguna versión publicada. Mientras tanto, el instalador está en la última ejecución de [Actions](https://github.com/ShaunaAyala/Feetless-Body-Tracking-Simulation/actions), en **Artifacts**. Hay que entrar en GitHub con una cuenta.
+No está firmado, así que Windows puede decir que no conoce el programa y algún antivirus puede avisar. Cada versión lleva el SHA-256 de sus archivos. Mira el del tuyo con `Get-FileHash FBT-Simulation-Setup.exe`, en PowerShell. Si es el mismo: **Más información → Ejecutar de todas formas**. Si no lo es, no lo abras.
 
-**Linux.** [Compílalo](#compilar), cierra SteamVR y copia la carpeta `shauna_fbt_simulation` dentro de `~/.local/share/Steam/steamapps/common/SteamVR/drivers`.
+**Linux.** Descarga `shauna_fbt_simulation-linux.zip` de la misma página, o [compílalo](#compilar). Cierra SteamVR y copia la carpeta `shauna_fbt_simulation` dentro de `~/.local/share/Steam/steamapps/common/SteamVR/drivers`.
 
 Después:
 

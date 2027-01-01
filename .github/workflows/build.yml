@@ -55,16 +55,13 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: packages
+      - name: Files and notes
+        run: bash .github/release.sh "${GITHUB_REF_NAME#v}"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          chmod +x packages/shauna_fbt_simulation-linux/shauna_fbt_simulation/bin/linux64/shauna_fbt_simulation_*
-          for name in linux windows; do
-            (cd "packages/shauna_fbt_simulation-$name" && zip -qr "../../shauna_fbt_simulation-$name.zip" shauna_fbt_simulation)
-          done
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "FBT Simulation ${TAG#v}" --generate-notes --prerelease packages/FBT-Simulation-Setup/FBT-Simulation-Setup.exe shauna_fbt_simulation-linux.zip shauna_fbt_simulation-windows.zip
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "FBT Simulation ${GITHUB_REF_NAME#v}" --notes-file notes.md files/*
